@@ -1,0 +1,177 @@
+name: Build & Deploy Steady IPA
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-and-deploy:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+      - name: Set incremental build number in project.yml
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          build_num = os.environ["BUILD_NUMBER"]
+          with open("project.yml", "r", encoding="utf-8") as f:
+              content = f.read()
+          updated = re.sub(
+              r'(CURRENT_PROJECT_VERSION:\s*)"[^"]*"',
+              rf'\1"{build_num}"',
+              content,
+          )
+          with open("project.yml", "w", encoding="utf-8") as f:
+              f.write(updated)
+          print(f"Updated CURRENT_PROJECT_VERSION to {build_num}")
+          PY
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned Release app & widget extension
+        run: |
+          xcodebuild \
+            -project Steady.xcodeproj \
+            -scheme Steady \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/Steady.app"
+          WIDGET_PATH="${APP_PATH}/PlugIns/SteadyWidgets.appex"
+
+          if [ ! -d "${APP_PATH}" ]; then
+            echo "Error: Steady.app not found at ${APP_PATH}"
+            exit 1
+          fi
+
+          if [ ! -d "${WIDGET_PATH}" ]; then
+            echo "Error: Embedded SteadyWidgets.appex not found at ${WIDGET_PATH}"
+            ls -la "${APP_PATH}" || true
+            exit 1
+          fi
+
+          rm -rf Payload "Steady-b${BUILD_NUMBER}.ipa"
+          mkdir -p Payload
+          cp -R "${APP_PATH}" Payload/Steady.app
+          zip -qry "Steady-b${BUILD_NUMBER}.ipa" Payload
+
+          IPA_SIZE=$(stat -f%z "Steady-b${BUILD_NUMBER}.ipa")
+          echo "IPA_FILE=Steady-b${BUILD_NUMBER}.ipa" >> "$GITHUB_ENV"
+          echo "IPA_SIZE=${IPA_SIZE}" >> "$GITHUB_ENV"
+          echo "Packaged Steady-b${BUILD_NUMBER}.ipa (${IPA_SIZE} bytes)"
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Steady-b${{ github.run_number }}
+          path: Steady-b${{ github.run_number }}.ipa
+          if-no-files-found: error
+
+      - name: Generate FlareStore repo.json
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+
+          build_num = str(os.environ["BUILD_NUMBER"])
+          ipa_size = int(os.environ["IPA_SIZE"])
+
+          repo = {
+              "name": "Steady Repo",
+              "identifier": "com.bigdaddycool74.steady.repo",
+              "apps": [
+                  {
+                      "name": "Steady",
+                      "bundleIdentifier": "com.bigdaddycool74.Steady",
+                      "developerName": "bigdaddycool74",
+                      "subtitle": "Calm daily energy & pace tracker",
+                      "localizedDescription": "Steady - simple daily wellness pulse with Body Battery, Sleep, Balance, Activity sweet spot trends, and widgets.",
+                      "version": "0.0.1",
+                      "buildVersion": build_num,
+                      "size": ipa_size,
+                      "downloadURL": f"https://repo.bigdaddycool74.duckdns.org/8e09edb50bf32fa0eda17c22/Steady/Steady-b{build_num}.ipa",
+                      "iconURL": "https://repo.bigdaddycool74.duckdns.org/8e09edb50bf32fa0eda17c22/Steady/icon.png",
+                  }
+              ],
+          }
+
+          with open("repo.json", "w", encoding="utf-8") as f:
+              json.dump(repo, f, indent=2)
+              f.write("\n")
+
+          print(open("repo.json", encoding="utf-8").read())
+          PY
+
+      - name: Deploy IPA, Icon, and repo.json over SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_PASSPHRASE: ${{ secrets.VPS_SSH_PASSPHRASE }}
+          REPO_SECRET_PATH: ${{ secrets.REPO_SECRET_PATH }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${VPS_HOST:-}" ] || [ -z "${VPS_USER:-}" ] || [ -z "${VPS_SSH_KEY:-}" ] || [ -z "${REPO_SECRET_PATH:-}" ]; then
+            echo "Skipping SSH deploy: required VPS secrets are not configured."
+            exit 0
+          fi
+
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          KEY_PATH="$HOME/.ssh/vps_deploy_key"
+          printf '%s\n' "${VPS_SSH_KEY}" > "${KEY_PATH}"
+          chmod 600 "${KEY_PATH}"
+
+          ssh-keyscan -H "${VPS_HOST}" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+          eval "$(ssh-agent -s)"
+          if [ -n "${VPS_SSH_PASSPHRASE:-}" ]; then
+            ASKPASS_SCRIPT="$(mktemp)"
+            cat <<'EOF' > "${ASKPASS_SCRIPT}"
+          #!/bin/sh
+          printf '%s\n' "$VPS_SSH_PASSPHRASE"
+          EOF
+            chmod 700 "${ASKPASS_SCRIPT}"
+            DISPLAY=:0 SSH_ASKPASS="${ASKPASS_SCRIPT}" SSH_ASKPASS_REQUIRE=force ssh-add "${KEY_PATH}" </dev/null
+            rm -f "${ASKPASS_SCRIPT}"
+          else
+            ssh-add "${KEY_PATH}"
+          fi
+
+          REMOTE_DIR="${REPO_SECRET_PATH%/}/Steady"
+          SSH_OPTS="-o StrictHostKeyChecking=accept-new"
+
+          ssh ${SSH_OPTS} "${VPS_USER}@${VPS_HOST}" "mkdir -p '${REMOTE_DIR}'"
+          scp ${SSH_OPTS} "Steady-b${BUILD_NUMBER}.ipa" "${VPS_USER}@${VPS_HOST}:${REMOTE_DIR}/Steady-b${BUILD_NUMBER}.ipa"
+          scp ${SSH_OPTS} "Steady/Assets.xcassets/AppIcon.appiconset/AppIcon.png" "${VPS_USER}@${VPS_HOST}:${REMOTE_DIR}/icon.png"
+          scp ${SSH_OPTS} "repo.json" "${VPS_USER}@${VPS_HOST}:${REMOTE_DIR}/repo.json"
+
+          ssh-agent -k || true
+          rm -f "${KEY_PATH}"
+          echo "Deployed Steady-b${BUILD_NUMBER}.ipa, icon.png, and repo.json to ${REMOTE_DIR}"

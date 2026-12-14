@@ -1,0 +1,2681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Steady — iOS Wellness Simulator</title>
+  <style>
+    :root {
+      /* Default OLED Night Theme */
+      --bg-app: #000000;
+      --bg-card: #121316;
+      --bg-card-elevated: #191B20;
+      --bg-pill: rgba(255, 255, 255, 0.06);
+      --bg-tabbar: rgba(14, 15, 18, 0.84);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text-primary: #F5F7FA;
+      --text-secondary: #98A0AD;
+      --text-tertiary: #636B78;
+      --ring-track: rgba(255, 255, 255, 0.09);
+      --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.45);
+      --widget-bg: rgba(18, 19, 22, 0.9);
+      --wallpaper-bg: radial-gradient(circle at 22% 18%, rgba(20, 227, 163, 0.16), transparent 46%),
+                      radial-gradient(circle at 82% 76%, rgba(24, 212, 255, 0.14), transparent 50%),
+                      linear-gradient(165deg, #07090D 0%, #0C1018 55%, #050608 100%);
+
+      /* Supporting Ring Colors */
+      --ring-sleep: #22D3EE;
+      --ring-balance: #FF6B5B;
+      --ring-activity: #FFB020;
+
+      /* Active Accent (Default: Teal) */
+      --accent: #14E3A3;
+      --accent-2: #18D4FF;
+      --accent-soft: rgba(20, 227, 163, 0.14);
+      --accent-border: rgba(20, 227, 163, 0.32);
+      --accent-glow: rgba(20, 227, 163, 0.42);
+    }
+
+    [data-theme="light"] {
+      --bg-app: #F2F2F7;
+      --bg-card: #FFFFFF;
+      --bg-card-elevated: #F7F8FA;
+      --bg-pill: rgba(0, 0, 0, 0.05);
+      --bg-tabbar: rgba(250, 250, 252, 0.86);
+      --border-subtle: rgba(15, 23, 42, 0.07);
+      --border-strong: rgba(15, 23, 42, 0.13);
+      --text-primary: #0E1116;
+      --text-secondary: #5B6472;
+      --text-tertiary: #8B93A1;
+      --ring-track: rgba(15, 23, 42, 0.09);
+      --shadow-card: 0 4px 16px rgba(15, 23, 42, 0.05);
+      --widget-bg: rgba(255, 255, 255, 0.92);
+      --wallpaper-bg: radial-gradient(circle at 20% 15%, rgba(20, 227, 163, 0.22), transparent 48%),
+                      radial-gradient(circle at 85% 80%, rgba(24, 212, 255, 0.2), transparent 52%),
+                      linear-gradient(165deg, #E8EEF5 0%, #F4F7FA 55%, #DFE7F0 100%);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      padding: 24px 16px 32px;
+      background:
+        radial-gradient(circle at 50% 0%, rgba(20, 227, 163, 0.09), transparent 45%),
+        radial-gradient(circle at 50% 100%, rgba(24, 212, 255, 0.06), transparent 50%),
+        #08090C;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      color: #F5F7FA;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* External Simulator Controls Bar */
+    .sim-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+      background: rgba(18, 19, 22, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      backdrop-filter: blur(16px);
+      padding: 6px 8px;
+      border-radius: 999px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    .sim-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 10px 0 8px;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: #E5E9F0;
+      border-right: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .sim-brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      box-shadow: 0 0 10px var(--accent-glow);
+    }
+
+    .sim-toggle-group {
+      display: flex;
+      gap: 4px;
+    }
+
+    .sim-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #98A0AD;
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 6px 13px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .sim-btn:hover {
+      color: #F5F7FA;
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .sim-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent-border);
+      font-weight: 600;
+    }
+
+    /* iPhone 15 Pro Hardware Bezel */
+    .iphone-bezel {
+      position: relative;
+      padding: 13px;
+      border-radius: 58px;
+      background: linear-gradient(145deg, #3C3E44 0%, #1F2024 30%, #17181B 70%, #34363C 100%);
+      box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.16),
+        0 30px 80px rgba(0, 0, 0, 0.78),
+        inset 0 0 0 2px #0A0A0C;
+      user-select: none;
+    }
+
+    /* Side Hardware Buttons */
+    .hw-btn {
+      position: absolute;
+      background: linear-gradient(180deg, #3A3C42, #23252A);
+      border-radius: 3px;
+      box-shadow: inset 0 0 1px rgba(255, 255, 255, 0.3);
+    }
+    .hw-action { left: -3px; top: 128px; width: 3px; height: 28px; }
+    .hw-vol-up { left: -3px; top: 178px; width: 3px; height: 54px; }
+    .hw-vol-dn { left: -3px; top: 244px; width: 3px; height: 54px; }
+    .hw-power  { right: -3px; top: 198px; width: 3px; height: 82px; }
+
+    /* iPhone 15 Pro Screen: Strict 390px x 844px, overflow: hidden */
+    .iphone-screen {
+      position: relative;
+      width: 390px;
+      height: 844px;
+      overflow: hidden;
+      border-radius: 46px;
+      background: var(--bg-app);
+      color: var(--text-primary);
+      display: flex;
+      flex-direction: column;
+      transition: background-color 0.28s ease, color 0.28s ease;
+    }
+
+    /* Dynamic Island */
+    .dynamic-island {
+      position: absolute;
+      top: 11px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 120px;
+      height: 34px;
+      background: #000000;
+      border-radius: 20px;
+      z-index: 60;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding-right: 11px;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
+    }
+
+    .island-lens {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #243852, #0A0E17 65%, #000 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    /* iOS Status Bar */
+    .status-bar {
+      position: relative;
+      z-index: 50;
+      height: 54px;
+      padding: 14px 28px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      flex-shrink: 0;
+    }
+
+    .status-icons {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Main App Container */
+    .app-shell {
+      position: relative;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .screen-scroll {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 8px 18px 98px;
+      scrollbar-width: none;
+    }
+    .screen-scroll::-webkit-scrollbar {
+      display: none;
+    }
+
+    .tab-view {
+      display: none;
+      animation: fadeSlide 0.22s ease;
+    }
+    .tab-view.active {
+      display: block;
+    }
+
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(5px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Common Card & Typography */
+    .header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .app-kicker {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-tertiary);
+      margin-bottom: 2px;
+    }
+
+    .page-title {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+    }
+
+    .health-pill {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      white-space: nowrap;
+    }
+
+    .health-pill:hover {
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    .health-pill:active {
+      transform: scale(0.96);
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .status-dot.connected {
+      background: #14E3A3;
+      box-shadow: 0 0 8px rgba(20, 227, 163, 0.7);
+    }
+    .status-dot.partial {
+      background: #FFB020;
+      box-shadow: 0 0 8px rgba(255, 176, 32, 0.7);
+    }
+    .status-dot.missing {
+      background: #7B8392;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 22px;
+      padding: 16px;
+      box-shadow: var(--shadow-card);
+      margin-bottom: 12px;
+      transition: background-color 0.25s ease, border-color 0.25s ease;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    .card-title {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .card-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--bg-pill);
+      color: var(--text-secondary);
+    }
+
+    /* Hero Body Battery Gauge */
+    .hero-card {
+      padding: 20px 16px 18px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      position: relative;
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.16s ease, border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.25s ease;
+    }
+
+    .hero-card:hover {
+      border-color: var(--border-strong);
+    }
+
+    .hero-card:active {
+      transform: scale(0.99);
+    }
+
+    .hero-card.ring-selected {
+      border-color: var(--accent-border);
+      box-shadow: var(--shadow-card), 0 0 0 1px var(--accent-border), 0 0 22px var(--accent-soft);
+    }
+
+    .hero-card::before {
+      content: "";
+      position: absolute;
+      top: -60px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 240px;
+      height: 160px;
+      background: radial-gradient(circle, var(--accent-soft) 0%, transparent 72%);
+      pointer-events: none;
+    }
+
+    .hero-ring-wrap {
+      position: relative;
+      width: 196px;
+      height: 196px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 2px 0 8px;
+    }
+
+    .hero-ring-svg {
+      width: 196px;
+      height: 196px;
+      overflow: visible;
+    }
+
+    .hero-ring-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      pointer-events: none;
+    }
+
+    .hero-bolt {
+      width: 24px;
+      height: 24px;
+      margin-bottom: 2px;
+      filter: drop-shadow(0 0 8px var(--accent-glow));
+    }
+
+    .hero-score {
+      font-size: 46px;
+      font-weight: 700;
+      letter-spacing: -0.04em;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hero-score span {
+      font-size: 20px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-left: 1px;
+    }
+
+    .hero-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-tertiary);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-top: 6px;
+    }
+
+    .hero-status {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--accent);
+      margin-top: 2px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* 3 Supporting Rings */
+    .mini-rings-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .mini-ring-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 20px;
+      padding: 13px 8px 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      box-shadow: var(--shadow-card);
+      cursor: pointer;
+      transition: transform 0.16s ease, border-color 0.2s ease;
+    }
+
+    .mini-ring-card:active {
+      transform: scale(0.97);
+    }
+
+    .mini-ring-card:hover {
+      border-color: var(--border-strong);
+    }
+
+    .mini-ring-card.ring-selected {
+      border-color: var(--ring-active-border, var(--accent-border));
+      box-shadow: var(--shadow-card), 0 0 0 1px var(--ring-active-border, var(--accent-border)), 0 0 18px var(--ring-active-glow, var(--accent-soft));
+    }
+
+    /* Inline Ring Detail Card */
+    .ring-detail-card {
+      display: none;
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      border-radius: 20px;
+      padding: 14px 15px;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow-card);
+      animation: fadeSlide 0.2s ease;
+    }
+
+    .ring-detail-card.open {
+      display: block;
+    }
+
+    .ring-detail-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .ring-detail-title {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .ring-detail-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .ring-detail-close {
+      appearance: none;
+      border: none;
+      background: var(--bg-pill);
+      color: var(--text-secondary);
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      font-size: 15px;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.16s ease, color 0.16s ease;
+    }
+
+    .ring-detail-close:hover {
+      color: var(--text-primary);
+      background: var(--border-strong);
+    }
+
+    .ring-detail-metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .ring-detail-metric {
+      background: var(--bg-card-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 8px 9px;
+      min-width: 0;
+    }
+
+    .ring-detail-metric-label {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-tertiary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 2px;
+    }
+
+    .ring-detail-metric-val {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .ring-detail-desc {
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: var(--text-secondary);
+    }
+
+    .mini-ring-wrap {
+      position: relative;
+      width: 68px;
+      height: 68px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 8px;
+    }
+
+    .mini-ring-val {
+      position: absolute;
+      font-size: 15px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+
+    .mini-ring-name {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin-bottom: 2px;
+    }
+
+    .mini-ring-sub {
+      font-size: 11px;
+      color: var(--text-secondary);
+      line-height: 1.2;
+    }
+
+    /* Plain-English Summary Banner */
+    .summary-banner {
+      background: linear-gradient(135deg, var(--accent-soft), rgba(255, 255, 255, 0.02));
+      border: 1px solid var(--accent-border);
+      border-radius: 18px;
+      padding: 13px 15px;
+      margin-bottom: 12px;
+      font-size: 13.5px;
+      line-height: 1.45;
+      color: var(--text-primary);
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .summary-banner-icon {
+      width: 22px;
+      height: 22px;
+      border-radius: 8px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    /* Takeaway & Highlights */
+    .takeaway-text {
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--text-primary);
+    }
+
+    .highlight-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .highlight-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 11px;
+      border-radius: 13px;
+      background: var(--bg-card-elevated);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .highlight-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .highlight-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .highlight-label {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .highlight-sub {
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+
+    .highlight-val {
+      font-size: 13px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+      white-space: nowrap;
+    }
+
+    /* 1-Tap Feeling Check-in */
+    .checkin-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 2px;
+    }
+
+    .checkin-btn {
+      appearance: none;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-card-elevated);
+      color: var(--text-secondary);
+      border-radius: 14px;
+      padding: 10px 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      transition: all 0.2s ease;
+    }
+
+    .checkin-btn:hover {
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    .checkin-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent);
+      box-shadow: 0 0 16px var(--accent-soft);
+    }
+
+    .checkin-nudge {
+      font-size: 10.5px;
+      font-weight: 500;
+      opacity: 0.78;
+    }
+
+    /* Trends Tab */
+    .segmented-control {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 3px;
+      margin-bottom: 14px;
+    }
+
+    .seg-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 6px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .seg-btn.active {
+      background: var(--bg-card-elevated);
+      color: var(--text-primary);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+    }
+
+    [data-theme="light"] .seg-btn.active {
+      background: #FFFFFF;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1);
+    }
+
+    /* Comfort Band Chart */
+    .chart-wrap {
+      position: relative;
+      margin-top: 6px;
+    }
+
+    .chart-svg {
+      width: 100%;
+      height: 176px;
+      display: block;
+      overflow: visible;
+    }
+
+    .chart-legend {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 8px;
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .legend-swatch {
+      width: 8px;
+      height: 8px;
+      border-radius: 3px;
+    }
+
+    .chart-tooltip {
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      background: var(--bg-card-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 6px 10px;
+      margin-top: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* Sleep & Balance Trend Rows */
+    .metric-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 11px 0;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .metric-row:last-child {
+      border-bottom: none;
+      padding-bottom: 2px;
+    }
+    .metric-row:first-child {
+      padding-top: 2px;
+    }
+
+    .metric-bar-bg {
+      width: 92px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--ring-track);
+      overflow: hidden;
+      margin-top: 4px;
+    }
+
+    .metric-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.35s ease;
+    }
+
+    .pattern-card {
+      background: var(--bg-card-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: 15px;
+      padding: 12px 13px;
+      margin-bottom: 8px;
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--text-primary);
+    }
+    .pattern-card:last-child {
+      margin-bottom: 0;
+    }
+    .pattern-tag {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent);
+      margin-bottom: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    /* Settings Tab */
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 11px 0;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .setting-row:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+    .setting-row:first-child {
+      padding-top: 0;
+    }
+
+    .setting-title {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+    .setting-sub {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    .swatches-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .swatch-btn {
+      appearance: none;
+      border: 2px solid transparent;
+      background: var(--bg-card-elevated);
+      border-radius: 14px;
+      padding: 8px 4px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.18s ease;
+    }
+
+    .swatch-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .swatch-circle {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      box-shadow: 0 0 12px var(--swatch-glow);
+    }
+
+    .swatch-name {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .swatch-btn.active .swatch-name {
+      color: var(--text-primary);
+    }
+
+    .action-btn {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card-elevated);
+      color: var(--text-primary);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 13px;
+      border-radius: 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.18s ease;
+    }
+    .action-btn:hover {
+      border-color: var(--accent-border);
+    }
+    .action-btn:active {
+      transform: scale(0.96);
+    }
+
+    .action-btn.primary {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent);
+    }
+
+    .stepper {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg-card-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 4px 6px;
+    }
+
+    .step-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      border: none;
+      background: var(--bg-pill);
+      color: var(--text-primary);
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .step-val {
+      font-size: 13px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      min-width: 50px;
+      text-align: center;
+    }
+
+    /* Bottom iOS Tab Bar */
+    .tab-bar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 82px;
+      padding: 8px 20px 22px;
+      background: var(--bg-tabbar);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border-top: 1px solid var(--border-subtle);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      z-index: 40;
+    }
+
+    .tab-item {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--text-tertiary);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: color 0.18s ease;
+    }
+
+    .tab-item.active {
+      color: var(--accent);
+    }
+
+    .tab-item svg {
+      width: 22px;
+      height: 22px;
+    }
+
+    /* Home Indicator */
+    .home-indicator {
+      position: absolute;
+      bottom: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 134px;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--text-primary);
+      opacity: 0.3;
+      z-index: 70;
+      pointer-events: none;
+    }
+
+    /* Toast Notification inside Screen */
+    .toast {
+      position: absolute;
+      top: 60px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-16px);
+      background: rgba(20, 22, 26, 0.94);
+      color: #F5F7FA;
+      border: 1px solid var(--accent-border);
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.25s ease;
+      z-index: 80;
+      white-space: nowrap;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Widget Preview Mode Overlay (iOS Home Screen) */
+    .widgets-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 45;
+      background: var(--wallpaper-bg);
+      padding: 66px 22px 26px;
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+      animation: fadeSlide 0.24s ease;
+    }
+
+    .widgets-overlay.active {
+      display: flex;
+    }
+
+    .ios-home-header {
+      text-align: center;
+      margin-bottom: 10px;
+    }
+
+    .ios-home-date {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      letter-spacing: 0.01em;
+    }
+
+    .ios-home-title {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--accent);
+      margin-top: 3px;
+    }
+
+    .widgets-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      align-items: center;
+    }
+
+    .widget-block {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 7px;
+      width: 100%;
+    }
+
+    .widget-caption {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      letter-spacing: 0.01em;
+    }
+
+    .ios-widget {
+      background: var(--widget-bg);
+      border: 1px solid var(--border-subtle);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border-radius: 26px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35);
+      color: var(--text-primary);
+    }
+
+    .widget-small {
+      width: 162px;
+      height: 162px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .widget-small-top {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .widget-medium {
+      width: 342px;
+      height: 162px;
+      padding: 15px 16px;
+      display: flex;
+      align-items: center;
+      gap: 15px;
+    }
+
+    .widget-med-left {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .widget-med-right {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      height: 100%;
+    }
+
+    .widget-mini-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .widget-mini-pill {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .widget-mini-label {
+      font-size: 9.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .widget-takeaway {
+      font-size: 11.5px;
+      line-height: 1.35;
+      color: var(--text-primary);
+      background: var(--bg-pill);
+      border-radius: 11px;
+      padding: 7px 9px;
+    }
+
+    /* iOS Dock in Widget Mode */
+    .ios-dock {
+      height: 76px;
+      border-radius: 28px;
+      background: var(--bg-pill);
+      border: 1px solid var(--border-subtle);
+      backdrop-filter: blur(20px);
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      padding: 0 14px;
+      margin-bottom: 6px;
+    }
+
+    .dock-icon {
+      width: 50px;
+      height: 50px;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.16s ease;
+    }
+    .dock-icon:active {
+      transform: scale(0.92);
+    }
+
+    .dock-steady {
+      background: #000000;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+    }
+
+    .dock-placeholder {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+    }
+
+    @keyframes spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .spinning {
+      animation: spin 0.7s linear infinite;
+    }
+
+    /* Subtle fallback banner for Missing Health Data */
+    .fallback-cta {
+      margin-top: 8px;
+      display: flex;
+      justify-content: center;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Floating Simulator Control Bar -->
+  <div class="sim-toolbar" aria-label="Simulator Controls">
+    <div class="sim-brand">
+      <span class="sim-brand-dot"></span>
+      <span>Steady iOS Simulator</span>
+    </div>
+    <div class="sim-toggle-group">
+      <button class="sim-btn active" id="modeAppBtn" onclick="setPreviewMode('app')">
+        App View
+      </button>
+      <button class="sim-btn" id="modeWidgetsBtn" onclick="setPreviewMode('widgets')">
+        Widgets Preview
+      </button>
+    </div>
+  </div>
+
+  <!-- Centered iPhone 15 Pro Bezel -->
+  <div class="iphone-bezel">
+    <div class="hw-btn hw-action"></div>
+    <div class="hw-btn hw-vol-up"></div>
+    <div class="hw-btn hw-vol-dn"></div>
+    <div class="hw-btn hw-power"></div>
+
+    <!-- 390px x 844px Screen -->
+    <div class="iphone-screen" id="iphoneScreen" data-theme="dark">
+      <div class="dynamic-island"><div class="island-lens"></div></div>
+
+      <!-- Status Bar -->
+      <div class="status-bar">
+        <span>9:41</span>
+        <div class="status-icons">
+          <!-- Cellular -->
+          <svg width="17" height="12" viewBox="0 0 17 12" fill="currentColor">
+            <rect x="0" y="8" width="3" height="4" rx="1"/>
+            <rect x="4.5" y="5.5" width="3" height="6.5" rx="1"/>
+            <rect x="9" y="3" width="3" height="9" rx="1"/>
+            <rect x="13.5" y="0" width="3" height="12" rx="1"/>
+          </svg>
+          <!-- Wi-Fi -->
+          <svg width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M1.5 4.2C5.2 1.1 10.8 1.1 14.5 4.2"/>
+            <path d="M4.2 7.1C6.4 5.2 9.6 5.2 11.8 7.1"/>
+            <circle cx="8" cy="10.2" r="1.2" fill="currentColor" stroke="none"/>
+          </svg>
+          <!-- Battery -->
+          <svg width="25" height="12" viewBox="0 0 25 12" fill="none">
+            <rect x="0.8" y="0.8" width="20.4" height="10.4" rx="3" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.2"/>
+            <rect x="2.6" y="2.6" width="15.5" height="6.8" rx="1.5" fill="currentColor"/>
+            <path d="M22.8 4.2V7.8" stroke="currentColor" stroke-opacity="0.5" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+        </div>
+      </div>
+
+      <!-- Toast -->
+      <div class="toast" id="toast"></div>
+
+      <!-- Main App Shell -->
+      <div class="app-shell">
+        <div class="screen-scroll" id="screenScroll">
+
+          <!-- ==================== TAB 1: TODAY ==================== -->
+          <section class="tab-view active" id="tab-today">
+            <div class="header-row">
+              <div>
+                <div class="app-kicker">Steady</div>
+                <h1 class="page-title">Mon, Dec 14</h1>
+              </div>
+              <button class="health-pill" id="healthPillBtn" onclick="cycleHealthState()" title="Click to test Partial / Missing Health Data states">
+                <span class="status-dot connected" id="healthPillDot"></span>
+                <span id="healthPillText">Apple Health Connected</span>
+              </button>
+            </div>
+
+            <!-- Hero Body Battery Gauge -->
+            <div class="card hero-card" id="ringCard-battery" onclick="toggleRingDetail('battery')" role="button" tabindex="0" aria-label="Body Battery details">
+              <div class="hero-ring-wrap">
+                <svg class="hero-ring-svg" viewBox="0 0 200 200" id="heroRingSvg"></svg>
+                <div class="hero-ring-center">
+                  <svg class="hero-bolt" viewBox="0 0 24 24" fill="none">
+                    <path d="M13.6 2.5L5.2 13.2H11.5L10.4 21.5L18.8 10.8H12.5L13.6 2.5Z" fill="url(#boltGrad)" stroke="url(#boltGrad)" stroke-width="1.2" stroke-linejoin="round"/>
+                    <defs>
+                      <linearGradient id="boltGrad" x1="5" y1="2" x2="19" y2="22" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="var(--accent-2)"/>
+                        <stop offset="100%" stop-color="var(--accent)"/>
+                      </linearGradient>
+                    </defs>
+                  </svg>
+                  <div class="hero-score" id="heroScore">78<span>%</span></div>
+                  <div class="hero-label">Body Battery</div>
+                </div>
+              </div>
+              <div class="hero-status" id="heroStatus">Charging · Good baseline</div>
+              <div class="fallback-cta" id="fallbackCta" style="display:none;">
+                <button class="action-btn primary" onclick="event.stopPropagation(); setHealthState('connected')">Reconnect Apple Health</button>
+              </div>
+            </div>
+
+            <!-- 3 Supporting Rings -->
+            <div class="mini-rings-grid">
+              <div class="mini-ring-card" id="ringCard-sleep" style="--ring-active-border: rgba(34, 211, 238, 0.45); --ring-active-glow: rgba(34, 211, 238, 0.16);" onclick="toggleRingDetail('sleep')" role="button" tabindex="0" aria-label="Sleep details">
+                <div class="mini-ring-wrap">
+                  <svg width="68" height="68" viewBox="0 0 72 72" id="sleepRingSvg"></svg>
+                  <div class="mini-ring-val" id="sleepVal">82%</div>
+                </div>
+                <div class="mini-ring-name">Sleep</div>
+                <div class="mini-ring-sub" id="sleepSub">7h 40m</div>
+              </div>
+
+              <div class="mini-ring-card" id="ringCard-balance" style="--ring-active-border: rgba(255, 107, 91, 0.45); --ring-active-glow: rgba(255, 107, 91, 0.16);" onclick="toggleRingDetail('balance')" role="button" tabindex="0" aria-label="Balance details">
+                <div class="mini-ring-wrap">
+                  <svg width="68" height="68" viewBox="0 0 72 72" id="balanceRingSvg"></svg>
+                  <div class="mini-ring-val" id="balanceVal">76%</div>
+                </div>
+                <div class="mini-ring-name">Balance</div>
+                <div class="mini-ring-sub" id="balanceSub">Rested</div>
+              </div>
+
+              <div class="mini-ring-card" id="ringCard-activity" style="--ring-active-border: rgba(255, 176, 32, 0.45); --ring-active-glow: rgba(255, 176, 32, 0.16);" onclick="toggleRingDetail('activity')" role="button" tabindex="0" aria-label="Activity details">
+                <div class="mini-ring-wrap">
+                  <svg width="68" height="68" viewBox="0 0 72 72" id="activityRingSvg"></svg>
+                  <div class="mini-ring-val" id="activityVal">64%</div>
+                </div>
+                <div class="mini-ring-name">Activity</div>
+                <div class="mini-ring-sub" id="activitySub">In sweet spot</div>
+              </div>
+            </div>
+
+            <!-- Inline Ring Detail Card (toggled by tapping any ring) -->
+            <div class="ring-detail-card" id="ringDetailCard" aria-live="polite"></div>
+
+            <!-- Plain-English Daily Summary Banner -->
+            <div class="summary-banner" id="dailySummaryBanner">
+              <div class="summary-banner-icon">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/>
+                </svg>
+              </div>
+              <div id="dailySummaryText">
+                You're well charged today. A steady pace with light movement will keep your evening energy high.
+              </div>
+            </div>
+
+            <!-- Today's Takeaway Card -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Today's Takeaway</div>
+                <span class="card-badge" id="takeawayBadge">Gentle Pace</span>
+              </div>
+              <p class="takeaway-text" id="takeawayText">
+                Your overnight sleep gave you a solid buffer. A 25–35 minute walk or easy mobility session fits right in your sweet spot without dipping into tomorrow's reserves.
+              </p>
+            </div>
+
+            <!-- Highlights Card -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Highlights</div>
+                <span class="card-badge" id="highlightsCount">3 signals</span>
+              </div>
+              <div class="highlight-list" id="highlightsList"></div>
+            </div>
+
+            <!-- 1-Tap Feeling Check-in -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">How do you feel right now?</div>
+                <span class="card-badge" id="checkinBadge">Optional</span>
+              </div>
+              <div class="checkin-row">
+                <button class="checkin-btn" id="checkin-rested" onclick="toggleCheckin('rested')">
+                  <span>Rested</span>
+                  <span class="checkin-nudge">+4% nudge</span>
+                </button>
+                <button class="checkin-btn" id="checkin-steady" onclick="toggleCheckin('steady')">
+                  <span>Steady</span>
+                  <span class="checkin-nudge">Baseline</span>
+                </button>
+                <button class="checkin-btn" id="checkin-tired" onclick="toggleCheckin('tired')">
+                  <span>Tired</span>
+                  <span class="checkin-nudge">-6% nudge</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== TAB 2: TRENDS ==================== -->
+          <section class="tab-view" id="tab-trends">
+            <div class="header-row">
+              <div>
+                <div class="app-kicker">Insights</div>
+                <h1 class="page-title">Trends</h1>
+              </div>
+              <span class="card-badge" id="trendRangeBadge">Last 7 Days</span>
+            </div>
+
+            <!-- Range Selector -->
+            <div class="segmented-control" role="tablist">
+              <button class="seg-btn active" data-range="7D" onclick="setTrendRange('7D')">7D</button>
+              <button class="seg-btn" data-range="30D" onclick="setTrendRange('30D')">30D</button>
+              <button class="seg-btn" data-range="90D" onclick="setTrendRange('90D')">90D</button>
+              <button class="seg-btn" data-range="All" onclick="setTrendRange('All')">All</button>
+            </div>
+
+            <!-- Weekly Plain-English Summary -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title" id="trendSummaryTitle">This Week at a Glance</div>
+                <span class="card-badge" id="trendSummaryPill">5/7 in Sweet Spot</span>
+              </div>
+              <p class="takeaway-text" id="trendSummaryText"></p>
+            </div>
+
+            <!-- Gentler Streak-style Activity Pace Comfort Band SVG Chart -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Activity Pace Comfort Band</div>
+                <span class="card-badge" id="chartPaceTag">Sweet Spot</span>
+              </div>
+              <div class="chart-wrap">
+                <svg class="chart-svg" viewBox="0 0 322 172" id="comfortBandSvg"></svg>
+                <div class="chart-legend">
+                  <div class="legend-item">
+                    <span class="legend-swatch" style="background: rgba(255, 107, 91, 0.7);"></span>
+                    <span>Overdoing</span>
+                  </div>
+                  <div class="legend-item">
+                    <span class="legend-swatch" style="background: var(--accent);"></span>
+                    <span>Sweet Spot</span>
+                  </div>
+                  <div class="legend-item">
+                    <span class="legend-swatch" style="background: rgba(148, 163, 184, 0.55);"></span>
+                    <span>Resting</span>
+                  </div>
+                </div>
+                <div class="chart-tooltip" id="chartTooltip">
+                  <span>Tap any point to inspect pace</span>
+                  <strong style="color: var(--accent);">Mon · Sweet Spot</strong>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sleep & Balance Summary Rows -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Sleep &amp; Balance Averages</div>
+                <span class="card-badge" id="avgRangeLabel">7D avg</span>
+              </div>
+              <div class="metric-row">
+                <div>
+                  <div class="setting-title">Sleep Consistency</div>
+                  <div class="setting-sub" id="trendSleepSub">7h 36m avg · 81% of target</div>
+                </div>
+                <div style="text-align:right;">
+                  <div class="highlight-val" style="color: var(--ring-sleep);" id="trendSleepVal">81%</div>
+                  <div class="metric-bar-bg">
+                    <div class="metric-bar-fill" id="trendSleepBar" style="width:81%; background: var(--ring-sleep);"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="metric-row">
+                <div>
+                  <div class="setting-title">Nervous System Balance</div>
+                  <div class="setting-sub" id="trendBalanceSub">Calm recovery · steady HRV</div>
+                </div>
+                <div style="text-align:right;">
+                  <div class="highlight-val" style="color: var(--ring-balance);" id="trendBalanceVal">76%</div>
+                  <div class="metric-bar-bg">
+                    <div class="metric-bar-fill" id="trendBalanceBar" style="width:76%; background: var(--ring-balance);"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Simple Patterns Noticed -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Simple Patterns Noticed</div>
+                <span class="card-badge">Plain English</span>
+              </div>
+              <div id="patternsContainer"></div>
+            </div>
+          </section>
+
+          <!-- ==================== TAB 3: SETTINGS ==================== -->
+          <section class="tab-view" id="tab-settings">
+            <div class="header-row">
+              <div>
+                <div class="app-kicker">Preferences</div>
+                <h1 class="page-title">Settings</h1>
+              </div>
+            </div>
+
+            <!-- Apple Health Card -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Apple Health</div>
+                <span class="card-badge" id="settingsHealthBadge">Connected</span>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title">Health Data Sync</div>
+                  <div class="setting-sub" id="lastSyncText">Last synced just now</div>
+                </div>
+                <button class="action-btn" id="refreshHealthBtn" onclick="refreshHealthData()">
+                  <svg id="refreshIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/>
+                    <path d="M21 3v5h-5"/>
+                  </svg>
+                  Refresh
+                </button>
+              </div>
+              <div class="setting-row" style="flex-direction:column; align-items:stretch; gap:8px;">
+                <div class="setting-sub">Simulate Apple Health Data State</div>
+                <div class="segmented-control" style="margin-bottom:0;">
+                  <button class="seg-btn active" id="hs-connected" onclick="setHealthState('connected')">Connected</button>
+                  <button class="seg-btn" id="hs-partial" onclick="setHealthState('partial')">Partial</button>
+                  <button class="seg-btn" id="hs-missing" onclick="setHealthState('missing')">Missing</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Appearance Mode -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Appearance</div>
+                <span class="card-badge" id="appearanceBadge">OLED Night</span>
+              </div>
+              <div class="segmented-control" style="margin-bottom:14px;">
+                <button class="seg-btn" id="theme-day" onclick="setAppearance('day')">Day</button>
+                <button class="seg-btn active" id="theme-night" onclick="setAppearance('night')">Night</button>
+                <button class="seg-btn" id="theme-system" onclick="setAppearance('system')">System</button>
+              </div>
+
+              <div class="setting-title" style="font-size:13px; color: var(--text-secondary);">Accent Theme</div>
+              <div class="swatches-grid" id="swatchesGrid"></div>
+            </div>
+
+            <!-- Targets & Style -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Personal Baseline</div>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title">Sleep Target</div>
+                  <div class="setting-sub">Adjusts your daily Sleep ring</div>
+                </div>
+                <div class="stepper">
+                  <button class="step-btn" onclick="adjustSleepTarget(-15)" aria-label="Decrease sleep target">−</button>
+                  <span class="step-val" id="sleepTargetVal">8h 00m</span>
+                  <button class="step-btn" onclick="adjustSleepTarget(15)" aria-label="Increase sleep target">+</button>
+                </div>
+              </div>
+              <div class="setting-row" style="flex-direction:column; align-items:stretch; gap:8px;">
+                <div>
+                  <div class="setting-title">Activity Style</div>
+                  <div class="setting-sub">Sets your comfort band sensitivity</div>
+                </div>
+                <div class="segmented-control" style="margin-bottom:0;">
+                  <button class="seg-btn active" id="style-gentle" onclick="setActivityStyle('gentle')">Gentle / Balanced</button>
+                  <button class="seg-btn" id="style-active" onclick="setActivityStyle('active')">Active</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Widgets & Export -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Widgets &amp; Data</div>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title">Home Screen Widgets</div>
+                  <div class="setting-sub">Preview Small &amp; Medium iOS widgets</div>
+                </div>
+                <button class="action-btn primary" onclick="setPreviewMode('widgets')">Preview</button>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title">Export Wellness Data</div>
+                  <div class="setting-sub">Download 7-day history as CSV</div>
+                </div>
+                <button class="action-btn" onclick="exportCSV()">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <polyline points="7 10 12 15 17 10"/>
+                    <line x1="12" y1="15" x2="12" y2="3"/>
+                  </svg>
+                  CSV
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Bottom Tab Bar -->
+        <nav class="tab-bar" aria-label="Main Navigation">
+          <button class="tab-item active" id="nav-today" onclick="switchTab('today')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M13 7l-3.5 5H13l-1 5 3.5-5H12l1-5z" fill="currentColor" stroke="none"/>
+            </svg>
+            <span>Today</span>
+          </button>
+          <button class="tab-item" id="nav-trends" onclick="switchTab('trends')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 17l5-5 4 3 8-8"/>
+              <path d="M16 7h4v4"/>
+            </svg>
+            <span>Trends</span>
+          </button>
+          <button class="tab-item" id="nav-settings" onclick="switchTab('settings')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/>
+            </svg>
+            <span>Settings</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- ==================== BONUS: WIDGETS PREVIEW OVERLAY ==================== -->
+      <div class="widgets-overlay" id="widgetsOverlay">
+        <div class="ios-home-header">
+          <div class="ios-home-date">Monday, December 14</div>
+          <div class="ios-home-title">Steady iOS Widgets</div>
+        </div>
+
+        <div class="widgets-stack">
+          <!-- Small Widget -->
+          <div class="widget-block">
+            <div class="ios-widget widget-small" onclick="setPreviewMode('app')" style="cursor:pointer;">
+              <div class="widget-small-top">
+                <span>Steady</span>
+                <span style="color: var(--accent);" id="wSmallStatus">Charging</span>
+              </div>
+              <div style="position:relative; width:96px; height:96px; display:flex; align-items:center; justify-content:center;">
+                <svg width="96" height="96" viewBox="0 0 100 100" id="widgetSmallRing"></svg>
+                <div style="position:absolute; display:flex; flex-direction:column; align-items:center; justify-content:center;">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--accent)">
+                    <path d="M13.6 2.5L5.2 13.2H11.5L10.4 21.5L18.8 10.8H12.5L13.6 2.5Z"/>
+                  </svg>
+                  <div style="font-size:22px; font-weight:700; letter-spacing:-0.03em; font-variant-numeric:tabular-nums;" id="wSmallScore">78%</div>
+                </div>
+              </div>
+              <div style="font-size:10.5px; color:var(--text-secondary); font-weight:500;">Body Battery</div>
+            </div>
+            <div class="widget-caption">Small Widget · Tap to open Steady</div>
+          </div>
+
+          <!-- Medium Widget -->
+          <div class="widget-block">
+            <div class="ios-widget widget-medium" onclick="setPreviewMode('app')" style="cursor:pointer;">
+              <div class="widget-med-left">
+                <div style="position:relative; width:104px; height:104px; display:flex; align-items:center; justify-content:center;">
+                  <svg width="104" height="104" viewBox="0 0 100 100" id="widgetMedHeroRing"></svg>
+                  <div style="position:absolute; display:flex; flex-direction:column; align-items:center;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--accent)">
+                      <path d="M13.6 2.5L5.2 13.2H11.5L10.4 21.5L18.8 10.8H12.5L13.6 2.5Z"/>
+                    </svg>
+                    <div style="font-size:23px; font-weight:700; letter-spacing:-0.03em; font-variant-numeric:tabular-nums;" id="wMedScore">78%</div>
+                    <div style="font-size:9px; color:var(--text-tertiary); font-weight:600; text-transform:uppercase;">Battery</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="widget-med-right">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span style="font-size:12px; font-weight:700;">Steady</span>
+                  <span style="font-size:10.5px; font-weight:600; color:var(--accent);" id="wMedStatus">Good baseline</span>
+                </div>
+
+                <div class="widget-mini-row">
+                  <div class="widget-mini-pill">
+                    <div style="position:relative; width:42px; height:42px; display:flex; align-items:center; justify-content:center;">
+                      <svg width="42" height="42" viewBox="0 0 46 46" id="wMiniSleep"></svg>
+                      <span style="position:absolute; font-size:10px; font-weight:700;" id="wMiniSleepVal">82</span>
+                    </div>
+                    <span class="widget-mini-label">Sleep</span>
+                  </div>
+                  <div class="widget-mini-pill">
+                    <div style="position:relative; width:42px; height:42px; display:flex; align-items:center; justify-content:center;">
+                      <svg width="42" height="42" viewBox="0 0 46 46" id="wMiniBalance"></svg>
+                      <span style="position:absolute; font-size:10px; font-weight:700;" id="wMiniBalanceVal">76</span>
+                    </div>
+                    <span class="widget-mini-label">Balance</span>
+                  </div>
+                  <div class="widget-mini-pill">
+                    <div style="position:relative; width:42px; height:42px; display:flex; align-items:center; justify-content:center;">
+                      <svg width="42" height="42" viewBox="0 0 46 46" id="wMiniActivity"></svg>
+                      <span style="position:absolute; font-size:10px; font-weight:700;" id="wMiniActivityVal">64</span>
+                    </div>
+                    <span class="widget-mini-label">Activity</span>
+                  </div>
+                </div>
+
+                <div class="widget-takeaway" id="wMedTakeaway">
+                  Well charged today — a steady pace keeps evening energy high.
+                </div>
+              </div>
+            </div>
+            <div class="widget-caption">Medium Widget · Live-synced with Today</div>
+          </div>
+        </div>
+
+        <!-- iOS Dock -->
+        <div class="ios-dock">
+          <div class="dock-icon dock-steady" onclick="setPreviewMode('app')" title="Open Steady">
+            <svg width="34" height="34" viewBox="0 0 40 40">
+              <circle cx="20" cy="20" r="14" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="3.6"/>
+              <circle cx="20" cy="20" r="14" fill="none" stroke="var(--accent)" stroke-width="3.6" stroke-linecap="round" stroke-dasharray="64 24" transform="rotate(-90 20 20)"/>
+              <path d="M21.5 11.5L14.5 21H19.5L18.5 28.5L25.5 19H20.5L21.5 11.5Z" fill="var(--accent-2)"/>
+            </svg>
+          </div>
+          <div class="dock-icon dock-placeholder" onclick="setPreviewMode('app')">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z"/>
+            </svg>
+          </div>
+          <div class="dock-icon dock-placeholder" onclick="setPreviewMode('app')">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="4" width="18" height="18" rx="4"/>
+              <line x1="16" y1="2" x2="16" y2="6"/>
+              <line x1="8" y1="2" x2="8" y2="6"/>
+              <line x1="3" y1="10" x2="21" y2="10"/>
+            </svg>
+          </div>
+          <div class="dock-icon dock-placeholder" onclick="setPreviewMode('app')">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="9"/>
+              <polyline points="12 7 12 12 15 14"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="home-indicator"></div>
+    </div>
+  </div>
+
+  <script>
+    // ==================== STATE ====================
+    const ACCENTS = [
+      { id: 'teal',   name: 'Teal',   c1: '#14E3A3', c2: '#18D4FF', soft: 'rgba(20, 227, 163, 0.14)', border: 'rgba(20, 227, 163, 0.34)', glow: 'rgba(20, 227, 163, 0.45)' },
+      { id: 'cyan',   name: 'Cyan',   c1: '#18D4FF', c2: '#38BDF8', soft: 'rgba(24, 212, 255, 0.14)', border: 'rgba(24, 212, 255, 0.34)', glow: 'rgba(24, 212, 255, 0.45)' },
+      { id: 'coral',  name: 'Coral',  c1: '#FF6B5B', c2: '#FF9478', soft: 'rgba(255, 107, 91, 0.14)', border: 'rgba(255, 107, 91, 0.34)', glow: 'rgba(255, 107, 91, 0.45)' },
+      { id: 'amber',  name: 'Amber',  c1: '#FFB020', c2: '#FFD166', soft: 'rgba(255, 176, 32, 0.14)', border: 'rgba(255, 176, 32, 0.34)', glow: 'rgba(255, 176, 32, 0.45)' },
+      { id: 'rose',   name: 'Rose',   c1: '#FF4D8D', c2: '#FF85B3', soft: 'rgba(255, 77, 141, 0.14)', border: 'rgba(255, 77, 141, 0.34)', glow: 'rgba(255, 77, 141, 0.45)' },
+      { id: 'violet', name: 'Violet', c1: '#9D7BFF', c2: '#C4B5FD', soft: 'rgba(157, 123, 255, 0.14)', border: 'rgba(157, 123, 255, 0.34)', glow: 'rgba(157, 123, 255, 0.45)' }
+    ];
+
+    const TREND_DATA = {
+      '7D': {
+        badge: 'Last 7 Days',
+        title: 'This Week at a Glance',
+        pill: '5/7 in Sweet Spot',
+        summary: 'A remarkably steady week. You stayed inside your activity comfort band 5 of 7 days, with calm mid-week recovery and consistent bedtimes.',
+        sleepAvg: '7h 36m avg · 81% of target',
+        sleepPct: 81,
+        balanceAvg: 'Calm recovery · steady HRV',
+        balancePct: 76,
+        labels: ['Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Mon'],
+        // y values: 0 (low resting) -> 100 (high overdoing). Sweet spot is ~38..68
+        points: [48, 56, 63, 76, 44, 52, 58],
+        patterns: [
+          { tag: 'Sleep → Energy', text: 'Nights above 7h 30m consistently lifted your next-morning Body Battery by about +12%.' },
+          { tag: 'Pacing', text: 'After Friday’s higher push, Saturday’s lighter walk brought your Balance back to Rested within 24 hours.' }
+        ]
+      },
+      '30D': {
+        badge: 'Last 30 Days',
+        title: '30-Day Rhythm',
+        pill: '22/30 in Sweet Spot',
+        summary: 'Your baseline has gently climbed over the past month. Morning energy is steadier on weeks with 3+ moderate walks.',
+        sleepAvg: '7h 28m avg · 79% of target',
+        sleepPct: 79,
+        balanceAvg: 'Balanced baseline · +4% trend',
+        balancePct: 74,
+        labels: ['W1', 'W2', 'W3', 'W4', 'Now'],
+        points: [42, 54, 60, 57, 59],
+        patterns: [
+          { tag: 'Consistency', text: 'Keeping your wake time within a 45-minute window produced your highest Balance scores all month.' },
+          { tag: 'Recovery', text: 'Short afternoon resets prevented late-week dips even on busier workdays.' }
+        ]
+      },
+      '90D': {
+        badge: 'Last 90 Days',
+        title: 'Seasonal Overview',
+        pill: 'Steady upward trend',
+        summary: 'Across the last three months, your resting heart rate softened by 2 bpm while your comfortable daily pace expanded.',
+        sleepAvg: '7h 24m avg · 78% of target',
+        sleepPct: 78,
+        balanceAvg: 'Resilient · fewer overreach days',
+        balancePct: 75,
+        labels: ['Oct', 'Nov', 'Dec'],
+        points: [46, 55, 58],
+        patterns: [
+          { tag: 'Long-Term', text: 'Gradual weekly movement built more durable energy than occasional intense bursts.' },
+          { tag: 'Evening Wind-Down', text: 'Calm evenings before 10:30 PM correlate with 9% deeper overnight recharge.' }
+        ]
+      },
+      'All': {
+        badge: 'All Time',
+        title: 'Your Steady Journey',
+        pill: '184 Days Tracked',
+        summary: 'Six months of gentle consistency. You spend 74% of your days in the Sweet Spot and recover noticeably faster after busy stretches.',
+        sleepAvg: '7h 31m avg · 80% of target',
+        sleepPct: 80,
+        balanceAvg: 'Strong long-term stability',
+        balancePct: 77,
+        labels: ['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+        points: [36, 44, 51, 49, 56, 58],
+        patterns: [
+          { tag: 'Personal Sweet Spot', text: 'Your happiest energy balance lands around 7h 40m of sleep and 30–45 minutes of daily movement.' },
+          { tag: 'Sustainable Pace', text: 'Zero burnout streaks recorded since switching to comfort-band pacing.' }
+        ]
+      }
+    };
+
+    const state = {
+      activeTab: 'today',
+      previewMode: 'app', // 'app' | 'widgets'
+      appearance: 'night', // 'day' | 'night' | 'system'
+      accentId: 'teal',
+      healthState: 'connected', // 'connected' | 'partial' | 'missing'
+      selectedRing: null, // null | 'battery' | 'sleep' | 'balance' | 'activity'
+      checkin: null, // null | 'rested' | 'steady' | 'tired'
+      trendRange: '7D',
+      sleepTargetMin: 480, // 8h 00m
+      actualSleepMin: 460, // 7h 40m
+      activityStyle: 'gentle' // 'gentle' | 'active'
+    };
+
+    // ==================== RING RENDERING ====================
+    function polarToCartesian(cx, cy, r, angleDeg) {
+      const rad = (angleDeg - 90) * Math.PI / 180;
+      return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+    }
+
+    function describeArc(cx, cy, r, startAngle, endAngle) {
+      const start = polarToCartesian(cx, cy, r, endAngle);
+      const end = polarToCartesian(cx, cy, r, startAngle);
+      const largeArc = endAngle - startAngle <= 180 ? '0' : '1';
+      return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${largeArc} 0 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
+    }
+
+    /**
+     * Renders a glowing segmented progress ring inspired by Steady's icon.
+     */
+    function renderSegmentedRing(svgEl, { size = 200, radius = 82, stroke = 13, pct = 78, segments = 4, color1, color2, muted = false, uid = 'r' }) {
+      const cx = size / 2;
+      const cy = size / 2;
+      const gapDeg = segments > 4 ? 5 : 10;
+      const segSpan = (360 / segments) - gapDeg;
+      const clamped = Math.max(0, Math.min(100, pct));
+      const totalFillDeg = (clamped / 100) * 360;
+
+      let html = `
+        <defs>
+          <linearGradient id="grad-${uid}" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="${color1}"/>
+            <stop offset="100%" stop-color="${color2 || color1}"/>
+          </linearGradient>
+          <filter id="glow-${uid}" x="-25%" y="-25%" width="150%" height="150%">
+            <feGaussianBlur stdDeviation="${stroke > 10 ? 3.5 : 2}" result="blur"/>
+            <feMerge>
+              <feMergeNode in="blur"/>
+              <feMergeNode in="SourceGraphic"/>
+            </feMerge>
+          </filter>
+        </defs>
+      `;
+
+      // Track segments
+      for (let i = 0; i < segments; i++) {
+        const sStart = i * (360 / segments) + gapDeg / 2;
+        const sEnd = sStart + segSpan;
+        html += `<path d="${describeArc(cx, cy, radius, sStart, sEnd)}" fill="none" stroke="var(--ring-track)" stroke-width="${stroke}" stroke-linecap="round"/>`;
+      }
+
+      // Active glowing fill segments
+      if (!muted && clamped > 0) {
+        for (let i = 0; i < segments; i++) {
+          const sStart = i * (360 / segments) + gapDeg / 2;
+          const sEnd = sStart + segSpan;
+          const fillEnd = Math.min(sEnd, totalFillDeg);
+          if (fillEnd > sStart + 1) {
+            html += `<path d="${describeArc(cx, cy, radius, sStart, fillEnd)}" fill="none" stroke="url(#grad-${uid})" stroke-width="${stroke}" stroke-linecap="round" filter="url(#glow-${uid})"/>`;
+          }
+        }
+      }
+
+      svgEl.innerHTML = html;
+    }
+
+    // ==================== COMPUTED METRICS ====================
+    function getComputedMetrics() {
+      const accent = ACCENTS.find(a => a.id === state.accentId) || ACCENTS[0];
+
+      // Sleep % responds dynamically to Sleep Target (82% default at 7h 40m / 8h 00m target)
+      const rawSleepPct = Math.min(100, Math.round((state.actualSleepMin / state.sleepTargetMin) * 85.6));
+      const baseBattery = 78;
+      const nudge = state.checkin === 'rested' ? 4 : state.checkin === 'tired' ? -6 : 0;
+      const battery = Math.max(10, Math.min(100, baseBattery + nudge));
+
+      if (state.healthState === 'missing') {
+        return {
+          accent,
+          battery: null,
+          status: 'Waiting for Apple Health',
+          sleepPct: null,
+          sleepSub: 'No data',
+          balancePct: null,
+          balanceSub: 'No data',
+          activityPct: null,
+          activitySub: 'No data',
+          summary: 'Steady needs read access to Apple Health to calculate your Body Battery, sleep, and daily comfort pace.',
+          takeawayBadge: 'Setup Needed',
+          takeaway: 'Connect Apple Health whenever you’re ready. Everything stays private on your iPhone, with no account required.',
+          widgetTakeaway: 'Connect Apple Health to see your daily Body Battery.',
+          highlights: [
+            { color: '#636B78', label: 'Apple Health Access', sub: 'Sleep, HRV & Activity paused', val: 'Off' },
+            { color: accent.c1, label: 'Private by Design', sub: 'Processed on-device only', val: 'Ready' }
+          ]
+        };
+      }
+
+      if (state.healthState === 'partial') {
+        return {
+          accent,
+          battery: Math.max(10, battery - 5),
+          status: 'Estimated · Partial sync',
+          sleepPct: rawSleepPct,
+          sleepSub: '7h 40m',
+          balancePct: null,
+          balanceSub: 'Pending',
+          activityPct: 64,
+          activitySub: 'In sweet spot',
+          summary: 'Your sleep and movement synced cleanly. Overnight Balance (HRV) hasn’t arrived yet, so Body Battery is a gentle estimate.',
+          takeawayBadge: 'Partial Data',
+          takeaway: 'Based on 7h 40m of sleep and light daytime movement, you look well-positioned for a calm, steady afternoon.',
+          widgetTakeaway: 'Estimated from sleep & activity · HRV syncing soon.',
+          highlights: [
+            { color: '#22D3EE', label: 'Overnight Sleep', sub: 'Synced from Apple Watch', val: '7h 40m' },
+            { color: '#FFB020', label: 'Active Pace', sub: '28 min in comfort band', val: 'Sweet spot' },
+            { color: '#FFB020', label: 'Balance Signal', sub: 'Waiting for HRV sample', val: 'Pending' }
+          ]
+        };
+      }
+
+      // Connected (Full Data)
+      let status = 'Charging · Good baseline';
+      let summary = 'You’re well charged today. A steady pace with light movement will keep your evening energy high.';
+      let takeaway = state.activityStyle === 'active'
+        ? 'Your overnight recharge gives you room for a brisk 40-minute session while staying comfortably inside your active band.'
+        : 'Your overnight sleep gave you a solid buffer. A 25–35 minute walk or easy mobility session fits right in your sweet spot without dipping into tomorrow’s reserves.';
+
+      if (state.checkin === 'rested') {
+        status = 'Charging · Feeling strong';
+        summary = 'Both your signals and your check-in point to high readiness. Great day for focused work or an enjoyable workout.';
+      } else if (state.checkin === 'tired') {
+        status = 'Pacing gently · Take it easy';
+        summary = 'Your baseline looks solid, but since you’re feeling tired, Steady nudged your score down — favor lighter movement and an early wind-down.';
+        takeaway = 'Listen to how you feel first. A short 15-minute stroll and extra hydration will do more for tomorrow’s battery than pushing hard today.';
+      }
+
+      return {
+        accent,
+        battery,
+        status,
+        sleepPct: rawSleepPct,
+        sleepSub: '7h 40m',
+        balancePct: 76,
+        balanceSub: 'Rested',
+        activityPct: 64,
+        activitySub: 'In sweet spot',
+        summary,
+        takeawayBadge: state.activityStyle === 'active' ? 'Active Style' : 'Gentle Pace',
+        takeaway,
+        widgetTakeaway: state.checkin === 'tired'
+          ? 'Pacing gently today — favor light movement & early rest.'
+          : 'Well charged today — a steady pace keeps evening energy high.',
+        highlights: [
+          { color: accent.c1, label: 'Overnight Recharge', sub: 'Strong recovery window', val: '+34%' },
+          { color: '#FF6B5B', label: 'Resting Heart Rate', sub: '2 bpm calmer than avg', val: '54 bpm' },
+          { color: '#FFB020', label: 'Movement Pace', sub: 'Comfortable daytime load', val: '28 min' }
+        ]
+      };
+    }
+
+    // ==================== RENDER TODAY & WIDGETS ====================
+    function renderTodayAndWidgets() {
+      const m = getComputedMetrics();
+
+      // Health pill
+      const dot = document.getElementById('healthPillDot');
+      const pillText = document.getElementById('healthPillText');
+      dot.className = 'status-dot ' + state.healthState;
+      pillText.textContent =
+        state.healthState === 'connected' ? 'Apple Health Connected' :
+        state.healthState === 'partial' ? 'Partial Health Data' : 'Missing Health Data';
+
+      // Hero Ring
+      renderSegmentedRing(document.getElementById('heroRingSvg'), {
+        size: 200, radius: 82, stroke: 14,
+        pct: m.battery ?? 0,
+        segments: 4,
+        color1: m.accent.c1,
+        color2: m.accent.c2,
+        muted: m.battery === null,
+        uid: 'hero'
+      });
+
+      document.getElementById('heroScore').innerHTML = m.battery !== null ? `${m.battery}<span>%</span>` : `--`;
+      document.getElementById('heroStatus').textContent = m.status;
+      document.getElementById('fallbackCta').style.display = state.healthState === 'missing' ? 'flex' : 'none';
+
+      // 3 Supporting Rings
+      renderSegmentedRing(document.getElementById('sleepRingSvg'), {
+        size: 72, radius: 28, stroke: 6.5,
+        pct: m.sleepPct ?? 0, segments: 3,
+        color1: '#22D3EE', color2: '#38BDF8',
+        muted: m.sleepPct === null, uid: 'sleep'
+      });
+      renderSegmentedRing(document.getElementById('balanceRingSvg'), {
+        size: 72, radius: 28, stroke: 6.5,
+        pct: m.balancePct ?? 0, segments: 3,
+        color1: '#FF6B5B', color2: '#FF8A7A',
+        muted: m.balancePct === null, uid: 'balance'
+      });
+      renderSegmentedRing(document.getElementById('activityRingSvg'), {
+        size: 72, radius: 28, stroke: 6.5,
+        pct: m.activityPct ?? 0, segments: 3,
+        color1: '#FFB020', color2: '#FFD166',
+        muted: m.activityPct === null, uid: 'activity'
+      });
+
+      document.getElementById('sleepVal').textContent = m.sleepPct !== null ? `${m.sleepPct}%` : '--';
+      document.getElementById('sleepSub').textContent = m.sleepSub;
+      document.getElementById('balanceVal').textContent = m.balancePct !== null ? `${m.balancePct}%` : '--';
+      document.getElementById('balanceSub').textContent = m.balanceSub;
+      document.getElementById('activityVal').textContent = m.activityPct !== null ? `${m.activityPct}%` : '--';
+      document.getElementById('activitySub').textContent = m.activitySub;
+
+      // Summary & Takeaway
+      document.getElementById('dailySummaryText').textContent = m.summary;
+      document.getElementById('takeawayBadge').textContent = m.takeawayBadge;
+      document.getElementById('takeawayText').textContent = m.takeaway;
+
+      // Highlights
+      document.getElementById('highlightsCount').textContent = `${m.highlights.length} signals`;
+      document.getElementById('highlightsList').innerHTML = m.highlights.map(h => `
+        <div class="highlight-item">
+          <div class="highlight-left">
+            <span class="highlight-dot" style="background:${h.color}; box-shadow: 0 0 8px ${h.color}66;"></span>
+            <div>
+              <div class="highlight-label">${h.label}</div>
+              <div class="highlight-sub">${h.sub}</div>
+            </div>
+          </div>
+          <div class="highlight-val">${h.val}</div>
+        </div>
+      `).join('');
+
+      // Inline Ring Detail Card & Selection Highlights
+      renderRingDetail(m);
+
+      // Check-in buttons
+      ['rested', 'steady', 'tired'].forEach(k => {
+        document.getElementById(`checkin-${k}`).classList.toggle('active', state.checkin === k);
+      });
+      document.getElementById('checkinBadge').textContent = state.checkin ? 'Saved' : 'Optional';
+
+      // Sync Settings Health UI
+      document.getElementById('settingsHealthBadge').textContent =
+        state.healthState === 'connected' ? 'Connected' :
+        state.healthState === 'partial' ? 'Partial' : 'Disconnected';
+      ['connected', 'partial', 'missing'].forEach(k => {
+        document.getElementById(`hs-${k}`).classList.toggle('active', state.healthState === k);
+      });
+
+      // Render Widgets
+      renderSegmentedRing(document.getElementById('widgetSmallRing'), {
+        size: 100, radius: 40, stroke: 8,
+        pct: m.battery ?? 0, segments: 4,
+        color1: m.accent.c1, color2: m.accent.c2,
+        muted: m.battery === null, uid: 'wsmall'
+      });
+      document.getElementById('wSmallScore').textContent = m.battery !== null ? `${m.battery}%` : '--';
+      document.getElementById('wSmallStatus').textContent =
+        state.healthState === 'missing' ? 'No Data' :
+        state.checkin === 'tired' ? 'Gentle' : 'Charging';
+
+      renderSegmentedRing(document.getElementById('widgetMedHeroRing'), {
+        size: 100, radius: 40, stroke: 8,
+        pct: m.battery ?? 0, segments: 4,
+        color1: m.accent.c1, color2: m.accent.c2,
+        muted: m.battery === null, uid: 'wmed'
+      });
+      document.getElementById('wMedScore').textContent = m.battery !== null ? `${m.battery}%` : '--';
+      document.getElementById('wMedStatus').textContent =
+        state.healthState === 'missing' ? 'Disconnected' :
+        state.healthState === 'partial' ? 'Partial sync' : 'Good baseline';
+      document.getElementById('wMedTakeaway').textContent = m.widgetTakeaway;
+
+      renderSegmentedRing(document.getElementById('wMiniSleep'), {
+        size: 46, radius: 18, stroke: 4.5,
+        pct: m.sleepPct ?? 0, segments: 3,
+        color1: '#22D3EE', color2: '#38BDF8',
+        muted: m.sleepPct === null, uid: 'wmsleep'
+      });
+      renderSegmentedRing(document.getElementById('wMiniBalance'), {
+        size: 46, radius: 18, stroke: 4.5,
+        pct: m.balancePct ?? 0, segments: 3,
+        color1: '#FF6B5B', color2: '#FF8A7A',
+        muted: m.balancePct === null, uid: 'wmbal'
+      });
+      renderSegmentedRing(document.getElementById('wMiniActivity'), {
+        size: 46, radius: 18, stroke: 4.5,
+        pct: m.activityPct ?? 0, segments: 3,
+        color1: '#FFB020', color2: '#FFD166',
+        muted: m.activityPct === null, uid: 'wmact'
+      });
+      document.getElementById('wMiniSleepVal').textContent = m.sleepPct !== null ? m.sleepPct : '--';
+      document.getElementById('wMiniBalanceVal').textContent = m.balancePct !== null ? m.balancePct : '--';
+      document.getElementById('wMiniActivityVal').textContent = m.activityPct !== null ? m.activityPct : '--';
+    }
+
+    // ==================== RENDER TRENDS & COMFORT BAND ====================
+    function renderTrends() {
+      const data = TREND_DATA[state.trendRange];
+      const accent = ACCENTS.find(a => a.id === state.accentId) || ACCENTS[0];
+
+      document.getElementById('trendRangeBadge').textContent = data.badge;
+      document.getElementById('trendSummaryTitle').textContent = data.title;
+      document.getElementById('trendSummaryPill').textContent = data.pill;
+      document.getElementById('trendSummaryText').textContent = data.summary;
+      document.getElementById('avgRangeLabel').textContent = `${state.trendRange} avg`;
+
+      document.getElementById('trendSleepSub').textContent = data.sleepAvg;
+      document.getElementById('trendSleepVal').textContent = `${data.sleepPct}%`;
+      document.getElementById('trendSleepBar').style.width = `${data.sleepPct}%`;
+
+      document.getElementById('trendBalanceSub').textContent = data.balanceAvg;
+      document.getElementById('trendBalanceVal').textContent = `${data.balancePct}%`;
+      document.getElementById('trendBalanceBar').style.width = `${data.balancePct}%`;
+
+      document.getElementById('patternsContainer').innerHTML = data.patterns.map(p => `
+        <div class="pattern-card">
+          <div class="pattern-tag">${p.tag}</div>
+          <div>${p.text}</div>
+        </div>
+      `).join('');
+
+      // Render Gentler Streak-style Comfort Band SVG
+      const svg = document.getElementById('comfortBandSvg');
+      const W = 322, H = 172;
+      const padL = 16, padR = 16, padT = 16, padB = 26;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+
+      // Map 0..100 -> y (100 at top, 0 at bottom)
+      const toY = v => padT + plotH * (1 - v / 100);
+      const pts = data.points.map((v, i) => ({
+        x: padL + (data.points.length === 1 ? plotW / 2 : (i / (data.points.length - 1)) * plotW),
+        y: toY(v),
+        val: v,
+        label: data.labels[i]
+      }));
+
+      // Smooth cubic path helper
+      function smoothPath(points) {
+        if (points.length < 2) return '';
+        let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+        for (let i = 0; i < points.length - 1; i++) {
+          const p0 = points[i];
+          const p1 = points[i + 1];
+          const cx = ((p0.x + p1.x) / 2).toFixed(1);
+          d += ` C ${cx} ${p0.y.toFixed(1)}, ${cx} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+        }
+        return d;
+      }
+
+      // Organic Sweet Spot comfort ribbon (shifts slightly up in Active mode)
+      const bandShift = state.activityStyle === 'active' ? 6 : 0;
+      const bandTopY = toY(70 + bandShift);
+      const bandBotY = toY(36 + bandShift);
+      const ribbonPath = `
+        M ${padL} ${(bandTopY + 5).toFixed(1)}
+        C ${padL + plotW * 0.33} ${(bandTopY - 6).toFixed(1)}, ${padL + plotW * 0.66} ${(bandTopY + 4).toFixed(1)}, ${W - padR} ${(bandTopY - 3).toFixed(1)}
+        L ${W - padR} ${(bandBotY - 3).toFixed(1)}
+        C ${padL + plotW * 0.66} ${(bandBotY + 5).toFixed(1)}, ${padL + plotW * 0.33} ${(bandBotY - 5).toFixed(1)}, ${padL} ${(bandBotY + 4).toFixed(1)}
+        Z
+      `;
+
+      const linePath = smoothPath(pts);
+      const zoneLabel = v => v > (70 + bandShift) ? 'Overdoing' : v < (36 + bandShift) ? 'Resting' : 'Sweet Spot';
+
+      let svgHtml = `
+        <defs>
+          <linearGradient id="bandGrad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="${accent.c1}" stop-opacity="0.16"/>
+            <stop offset="50%" stop-color="${accent.c2}" stop-opacity="0.26"/>
+            <stop offset="100%" stop-color="${accent.c1}" stop-opacity="0.18"/>
+          </linearGradient>
+          <linearGradient id="lineGrad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="${accent.c2}"/>
+            <stop offset="100%" stop-color="${accent.c1}"/>
+          </linearGradient>
+        </defs>
+
+        <!-- Overdoing zone subtle wash -->
+        <rect x="${padL}" y="${padT}" width="${plotW}" height="${(bandTopY - padT).toFixed(1)}" rx="8" fill="rgba(255, 107, 91, 0.08)"/>
+        <text x="${padL + 6}" y="${padT + 12}" fill="rgba(255, 107, 91, 0.8)" font-size="9.5" font-weight="600">OVERDOING</text>
+
+        <!-- Resting zone subtle wash -->
+        <rect x="${padL}" y="${bandBotY.toFixed(1)}" width="${plotW}" height="${(padT + plotH - bandBotY).toFixed(1)}" rx="8" fill="rgba(148, 163, 184, 0.07)"/>
+        <text x="${padL + 6}" y="${(padT + plotH - 6).toFixed(1)}" fill="var(--text-tertiary)" font-size="9.5" font-weight="600">RESTING</text>
+
+        <!-- Sweet Spot Comfort Ribbon -->
+        <path d="${ribbonPath}" fill="url(#bandGrad)" stroke="${accent.c1}" stroke-opacity="0.35" stroke-width="1"/>
+
+        <!-- Pace Curve -->
+        <path d="${linePath}" fill="none" stroke="url(#lineGrad)" stroke-width="3" stroke-linecap="round"/>
+
+        <!-- Sweet Spot Pill Badge (upper-right open space above Sat/Sun) -->
+        <g pointer-events="none">
+          <rect x="${(padL + plotW * 0.78 - 35).toFixed(1)}" y="${(bandTopY - 1).toFixed(1)}" width="70" height="15" rx="7.5" fill="var(--bg-card)" fill-opacity="0.9" stroke="${accent.c1}" stroke-opacity="0.38" stroke-width="1"/>
+          <text x="${(padL + plotW * 0.78).toFixed(1)}" y="${(bandTopY + 9.5).toFixed(1)}" text-anchor="middle" fill="${accent.c1}" font-size="8.5" font-weight="700" letter-spacing="0.04em">SWEET SPOT</text>
+        </g>
+      `;
+
+      pts.forEach((p, idx) => {
+        const z = zoneLabel(p.val);
+        const dotColor = z === 'Overdoing' ? '#FF6B5B' : z === 'Resting' ? '#94A3B8' : accent.c1;
+        svgHtml += `
+          <g style="cursor:pointer;" onclick="inspectChartPoint('${p.label}', '${z}', ${p.val})">
+            <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="12" fill="transparent"/>
+            <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="5" fill="var(--bg-card)" stroke="${dotColor}" stroke-width="2.6"/>
+            <text x="${p.x.toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="var(--text-secondary)" font-size="10.5" font-weight="600">${p.label}</text>
+          </g>
+        `;
+      });
+
+      svg.innerHTML = svgHtml;
+
+      const last = pts[pts.length - 1];
+      inspectChartPoint(last.label, zoneLabel(last.val), last.val);
+    }
+
+    function inspectChartPoint(label, zone, val) {
+      const color = zone === 'Overdoing' ? '#FF6B5B' : zone === 'Resting' ? '#94A3B8' : 'var(--accent)';
+      document.getElementById('chartTooltip').innerHTML = `
+        <span>Selected: <strong>${label}</strong> · Pace index ${val}</span>
+        <strong style="color:${color};">${zone}</strong>
+      `;
+    }
+
+    // ==================== INTERACTIONS ====================
+    function toggleRingDetail(ringId) {
+      state.selectedRing = state.selectedRing === ringId ? null : ringId;
+      renderRingDetail(getComputedMetrics());
+    }
+
+    function renderRingDetail(m) {
+      ['battery', 'sleep', 'balance', 'activity'].forEach(id => {
+        const card = document.getElementById(`ringCard-${id}`);
+        if (card) card.classList.toggle('ring-selected', state.selectedRing === id);
+      });
+
+      const panel = document.getElementById('ringDetailCard');
+      if (!panel) return;
+      if (!state.selectedRing) {
+        panel.classList.remove('open');
+        panel.innerHTML = '';
+        return;
+      }
+
+      const h = Math.floor(state.sleepTargetMin / 60);
+      const min = state.sleepTargetMin % 60;
+      const targetStr = `${h}h ${String(min).padStart(2, '0')}m`;
+
+      const details = {
+        battery: {
+          title: 'Body Battery',
+          color: m.accent.c1,
+          metrics: state.healthState === 'missing'
+            ? [
+                { label: 'Current', val: '--' },
+                { label: 'Recharge', val: '--' },
+                { label: 'Status', val: 'Paused' }
+              ]
+            : [
+                { label: 'Current', val: `${m.battery}%` },
+                { label: 'Overnight', val: state.healthState === 'partial' ? '+28%' : '+34%' },
+                { label: 'Day Drain', val: state.checkin === 'tired' ? 'Gentle' : 'Light' }
+              ],
+          desc: state.healthState === 'missing'
+            ? 'Reconnect Apple Health so Steady can combine your sleep, recovery, and daytime pace into a live energy score.'
+            : state.healthState === 'partial'
+            ? 'Estimated from your sleep and daytime movement while Steady waits for your overnight HRV sample to arrive.'
+            : 'Your energy reserve combines overnight recharge with your current daytime pace to show how much capacity you have left.'
+        },
+        sleep: {
+          title: 'Sleep',
+          color: '#22D3EE',
+          metrics: state.healthState === 'missing'
+            ? [
+                { label: 'Duration', val: '--' },
+                { label: 'Target', val: targetStr },
+                { label: 'Score', val: '--' }
+              ]
+            : [
+                { label: 'Duration', val: '7h 40m' },
+                { label: 'Deep + REM', val: '3h 18m' },
+                { label: 'Target', val: targetStr }
+              ],
+          desc: state.healthState === 'missing'
+            ? 'Sleep duration and restorative stages will appear here once Apple Health sleep data is connected.'
+            : 'You slept close to your personal target with a balanced share of deep and REM sleep for steady morning energy.'
+        },
+        balance: {
+          title: 'Balance',
+          color: '#FF6B5B',
+          metrics: (state.healthState === 'missing' || state.healthState === 'partial')
+            ? [
+                { label: 'HRV', val: 'Pending' },
+                { label: 'Resting HR', val: state.healthState === 'partial' ? '54 bpm' : '--' },
+                { label: 'State', val: state.healthState === 'partial' ? 'Syncing' : '--' }
+              ]
+            : [
+                { label: 'HRV', val: '62 ms' },
+                { label: 'Resting HR', val: '54 bpm' },
+                { label: 'State', val: 'Rested' }
+              ],
+          desc: (state.healthState === 'missing' || state.healthState === 'partial')
+            ? 'Overnight heart rate variability is still syncing from Apple Health, so Balance will update automatically once available.'
+            : 'Your resting heart rate stayed 2 bpm calmer than avg and HRV held steady, pointing to a relaxed nervous system.'
+        },
+        activity: {
+          title: 'Activity',
+          color: '#FFB020',
+          metrics: state.healthState === 'missing'
+            ? [
+                { label: 'Active', val: '--' },
+                { label: 'Steps', val: '--' },
+                { label: 'Zone', val: '--' }
+              ]
+            : [
+                { label: 'Active', val: '28 min' },
+                { label: 'Steps', val: '5,420' },
+                { label: 'Zone', val: 'Sweet Spot' }
+              ],
+          desc: state.healthState === 'missing'
+            ? 'Daily movement and comfort-band pacing will populate automatically once Apple Health activity is enabled.'
+            : 'Your movement sits comfortably inside today’s sweet spot — active enough to build momentum without straining recovery.'
+        }
+      };
+
+      const d = details[state.selectedRing];
+      panel.style.borderColor = `${d.color}55`;
+      panel.innerHTML = `
+        <div class="ring-detail-head">
+          <div class="ring-detail-title">
+            <span class="ring-detail-dot" style="background:${d.color}; box-shadow: 0 0 8px ${d.color}88;"></span>
+            <span>${d.title} Breakdown</span>
+          </div>
+          <button class="ring-detail-close" onclick="toggleRingDetail('${state.selectedRing}')" aria-label="Close details">&times;</button>
+        </div>
+        <div class="ring-detail-metrics">
+          ${d.metrics.map(item => `
+            <div class="ring-detail-metric">
+              <div class="ring-detail-metric-label">${item.label}</div>
+              <div class="ring-detail-metric-val">${item.val}</div>
+            </div>
+          `).join('')}
+        </div>
+        <div class="ring-detail-desc">${d.desc}</div>
+      `;
+      panel.classList.add('open');
+    }
+
+    function switchTab(tab) {
+      state.activeTab = tab;
+      ['today', 'trends', 'settings'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle('active', t === tab);
+        document.getElementById(`nav-${t}`).classList.toggle('active', t === tab);
+      });
+      document.getElementById('screenScroll').scrollTop = 0;
+    }
+
+    function setPreviewMode(mode) {
+      state.previewMode = mode;
+      document.getElementById('widgetsOverlay').classList.toggle('active', mode === 'widgets');
+      document.getElementById('modeAppBtn').classList.toggle('active', mode === 'app');
+      document.getElementById('modeWidgetsBtn').classList.toggle('active', mode === 'widgets');
+    }
+
+    function cycleHealthState() {
+      const order = ['connected', 'partial', 'missing'];
+      const next = order[(order.indexOf(state.healthState) + 1) % order.length];
+      setHealthState(next);
+    }
+
+    function setHealthState(next) {
+      state.healthState = next;
+      renderTodayAndWidgets();
+      const msg =
+        next === 'connected' ? 'Apple Health connected (full data)' :
+        next === 'partial' ? 'Testing Partial Health Data fallback' :
+        'Testing Missing Health Data fallback';
+      showToast(msg);
+    }
+
+    function toggleCheckin(feeling) {
+      state.checkin = state.checkin === feeling ? null : feeling;
+      renderTodayAndWidgets();
+    }
+
+    function setTrendRange(range) {
+      state.trendRange = range;
+      document.querySelectorAll('#tab-trends .seg-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.range === range);
+      });
+      renderTrends();
+    }
+
+    function applyTheme() {
+      const screen = document.getElementById('iphoneScreen');
+      let effective = state.appearance;
+      if (effective === 'system') {
+        effective = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      } else {
+        effective = effective === 'day' ? 'light' : 'dark';
+      }
+      screen.setAttribute('data-theme', effective);
+
+      ['day', 'night', 'system'].forEach(m => {
+        document.getElementById(`theme-${m}`).classList.toggle('active', state.appearance === m);
+      });
+      document.getElementById('appearanceBadge').textContent =
+        state.appearance === 'day' ? 'Day Light' :
+        state.appearance === 'night' ? 'OLED Night' : `System (${effective === 'light' ? 'Day' : 'Night'})`;
+    }
+
+    function setAppearance(mode) {
+      state.appearance = mode;
+      applyTheme();
+      showToast(`Appearance set to ${mode.charAt(0).toUpperCase() + mode.slice(1)}`);
+    }
+
+    function applyAccent(id) {
+      state.accentId = id;
+      const a = ACCENTS.find(x => x.id === id) || ACCENTS[0];
+      const root = document.documentElement;
+      root.style.setProperty('--accent', a.c1);
+      root.style.setProperty('--accent-2', a.c2);
+      root.style.setProperty('--accent-soft', a.soft);
+      root.style.setProperty('--accent-border', a.border);
+      root.style.setProperty('--accent-glow', a.glow);
+
+      renderSwatches();
+      renderTodayAndWidgets();
+      renderTrends();
+    }
+
+    function renderSwatches() {
+      const grid = document.getElementById('swatchesGrid');
+      grid.innerHTML = ACCENTS.map(a => `
+        <button class="swatch-btn ${a.id === state.accentId ? 'active' : ''}" onclick="applyAccent('${a.id}')" style="--swatch-glow:${a.glow};">
+          <span class="swatch-circle" style="background: linear-gradient(135deg, ${a.c1}, ${a.c2});"></span>
+          <span class="swatch-name">${a.name}</span>
+        </button>
+      `).join('');
+    }
+
+    function adjustSleepTarget(delta) {
+      state.sleepTargetMin = Math.max(390, Math.min(570, state.sleepTargetMin + delta));
+      const h = Math.floor(state.sleepTargetMin / 60);
+      const m = state.sleepTargetMin % 60;
+      document.getElementById('sleepTargetVal').textContent = `${h}h ${String(m).padStart(2, '0')}m`;
+      renderTodayAndWidgets();
+    }
+
+    function setActivityStyle(style) {
+      state.activityStyle = style;
+      document.getElementById('style-gentle').classList.toggle('active', style === 'gentle');
+      document.getElementById('style-active').classList.toggle('active', style === 'active');
+      renderTodayAndWidgets();
+      renderTrends();
+      showToast(style === 'active' ? 'Activity style: Active' : 'Activity style: Gentle / Balanced');
+    }
+
+    function refreshHealthData() {
+      const icon = document.getElementById('refreshIcon');
+      icon.classList.add('spinning');
+      setTimeout(() => {
+        icon.classList.remove('spinning');
+        const now = new Date();
+        const timeStr = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        document.getElementById('lastSyncText').textContent = `Last synced at ${timeStr}`;
+        showToast('Apple Health refreshed');
+      }, 650);
+    }
+
+    function exportCSV() {
+      const m = getComputedMetrics();
+      const rows = [
+        ['Date', 'BodyBattery_%', 'Sleep_Duration', 'Sleep_%', 'Balance_%', 'Activity_%', 'Pace_Zone', 'Feeling_Checkin'],
+        ['2026-12-08', 74, '7h 25m', 79, 73, 58, 'Sweet Spot', 'Steady'],
+        ['2026-12-09', 77, '7h 45m', 83, 75, 62, 'Sweet Spot', 'Rested'],
+        ['2026-12-10', 80, '7h 50m', 84, 78, 66, 'Sweet Spot', 'Rested'],
+        ['2026-12-11', 71, '6h 55m', 73, 68, 79, 'Overdoing', 'Tired'],
+        ['2026-12-12', 75, '7h 35m', 80, 74, 48, 'Sweet Spot', 'Steady'],
+        ['2026-12-13', 79, '7h 48m', 83, 77, 56, 'Sweet Spot', 'Rested'],
+        ['2026-12-14', m.battery ?? '', m.sleepSub, m.sleepPct ?? '', m.balancePct ?? '', m.activityPct ?? '', 'Sweet Spot', state.checkin || 'None']
+      ];
+      const csv = rows.map(r => r.join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'steady-wellness-export.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Downloaded steady-wellness-export.csv');
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    // Listen to OS theme changes when System mode is selected
+    if (window.matchMedia) {
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+        if (state.appearance === 'system') applyTheme();
+      });
+    }
+
+    // ==================== INIT ====================
+    applyTheme();
+    applyAccent('teal');
+  </script>
+</body>
+</html>
