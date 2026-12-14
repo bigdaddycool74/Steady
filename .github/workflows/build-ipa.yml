@@ -113,8 +113,8 @@ jobs:
                       "version": "0.0.1",
                       "buildVersion": build_num,
                       "size": ipa_size,
-                      "downloadURL": f"https://repo.bigdaddycool74.duckdns.org/8e09edb50bf32fa0eda17c22/Steady/Steady-b{build_num}.ipa",
-                      "iconURL": "https://repo.bigdaddycool74.duckdns.org/8e09edb50bf32fa0eda17c22/Steady/icon.png",
+                      "downloadURL": f"https://repo.bigdaddycool74.duckdns.org/8e09edb50bf32fa0eda17c22/steady/ipas/Steady-b{build_num}.ipa",
+                      "iconURL": "https://repo.bigdaddycool74.duckdns.org/8e09edb50bf32fa0eda17c22/steady/icon.png",
                   }
               ],
           }
@@ -164,14 +164,14 @@ jobs:
             ssh-add "${KEY_PATH}"
           fi
 
-          REMOTE_DIR="${REPO_SECRET_PATH%/}/Steady"
+          REMOTE_DIR="${REPO_SECRET_PATH%/}"
           SSH_OPTS="-o StrictHostKeyChecking=accept-new"
 
-          ssh ${SSH_OPTS} "${VPS_USER}@${VPS_HOST}" "mkdir -p '${REMOTE_DIR}'"
-          scp ${SSH_OPTS} "Steady-b${BUILD_NUMBER}.ipa" "${VPS_USER}@${VPS_HOST}:${REMOTE_DIR}/Steady-b${BUILD_NUMBER}.ipa"
+          ssh ${SSH_OPTS} "${VPS_USER}@${VPS_HOST}" "mkdir -p '${REMOTE_DIR}/ipas'"
+          scp ${SSH_OPTS} "Steady-b${BUILD_NUMBER}.ipa" "${VPS_USER}@${VPS_HOST}:${REMOTE_DIR}/ipas/Steady-b${BUILD_NUMBER}.ipa"
           scp ${SSH_OPTS} "Steady/Assets.xcassets/AppIcon.appiconset/AppIcon.png" "${VPS_USER}@${VPS_HOST}:${REMOTE_DIR}/icon.png"
           scp ${SSH_OPTS} "repo.json" "${VPS_USER}@${VPS_HOST}:${REMOTE_DIR}/repo.json"
 
           ssh-agent -k || true
           rm -f "${KEY_PATH}"
-          echo "Deployed Steady-b${BUILD_NUMBER}.ipa, icon.png, and repo.json to ${REMOTE_DIR}"
+          echo "Deployed ipas/Steady-b${BUILD_NUMBER}.ipa, icon.png, and repo.json to ${REMOTE_DIR}"
