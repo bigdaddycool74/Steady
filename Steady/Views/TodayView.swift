@@ -35,7 +35,14 @@ struct TodayView: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 10)
-            .padding(.bottom, 28)
+            .padding(.bottom, 36)
+        }
+        .contentMargins(.bottom, 32, for: .scrollContent)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            palette.appBackground
+                .opacity(0.94)
+                .frame(height: 1)
+                .background(palette.appBackground.opacity(0.94).ignoresSafeArea(edges: .top))
         }
         .background(palette.appBackground.ignoresSafeArea())
         .refreshable {
@@ -468,7 +475,7 @@ struct TodayView: View {
             VStack(alignment: .leading, spacing: 10) {
                 SteadyCardHeader(
                     title: "Highlights",
-                    badge: "\(snapshot.highlights.count) signals"
+                    badge: snapshot.highlights.count == 1 ? "1 signal" : "\(snapshot.highlights.count) signals"
                 )
 
                 VStack(spacing: 9) {

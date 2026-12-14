@@ -264,7 +264,7 @@ final class SteadyStore: ObservableObject {
         )
     }
 
-    private func syncWidgetSnapshot() {
+    func syncWidgetSnapshot() {
         let now = Date()
         let widgetSnapshot = WidgetSnapshot(
             updatedAt: now,
@@ -283,6 +283,7 @@ final class SteadyStore: ObservableObject {
             widgetTakeaway: todaySnapshot.widgetTakeaway
         )
         SharedSnapshotStore.save(widgetSnapshot)
+        WidgetCenter.shared.reloadTimelines(ofKind: "SteadyBatteryWidget")
         WidgetCenter.shared.reloadAllTimelines()
     }
 
@@ -299,7 +300,7 @@ final class SteadyStore: ObservableObject {
     }
 
     var appVersionFooter: String {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.1"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.2"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
         return "v\(version) (Build \(build))"
     }

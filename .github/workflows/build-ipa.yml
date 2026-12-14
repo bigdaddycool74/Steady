@@ -110,7 +110,7 @@ jobs:
                       "developerName": "bigdaddycool74",
                       "subtitle": "Calm daily energy & pace tracker",
                       "localizedDescription": "Steady - simple daily wellness pulse with Body Battery, Sleep, Balance, Activity sweet spot trends, and widgets.",
-                      "version": "0.0.1",
+                      "version": "0.0.2",
                       "buildVersion": build_num,
                       "size": ipa_size,
                       "downloadURL": f"https://repo.bigdaddycool74.duckdns.org/8e09edb50bf32fa0eda17c22/steady/ipas/Steady-b{build_num}.ipa",

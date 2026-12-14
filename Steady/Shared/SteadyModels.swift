@@ -328,7 +328,8 @@ struct WidgetSnapshot: Codable, Equatable {
     let activityPct: Int?
     let widgetTakeaway: String
 
-    static var placeholder: WidgetSnapshot {
+    /// Used strictly for WidgetKit gallery previews (`context.isPreview == true`) and Xcode Previews.
+    static var previewPlaceholder: WidgetSnapshot {
         WidgetSnapshot(
             updatedAt: Date(),
             dateLabel: Self.formatFullDate(Date()),
@@ -345,6 +346,31 @@ struct WidgetSnapshot: Codable, Equatable {
             activityPct: 64,
             widgetTakeaway: "Well charged today — a steady pace keeps evening energy high."
         )
+    }
+
+    /// Honest empty state used when no live snapshot has been written yet or App Group sync is unavailable.
+    /// Never displays fake 78% / 82 / 76 / 64 numbers in live widgets.
+    static var awaitingSync: WidgetSnapshot {
+        WidgetSnapshot(
+            updatedAt: Date(),
+            dateLabel: Self.formatFullDate(Date()),
+            shortDateLabel: Self.formatShortDate(Date()),
+            healthState: .missing,
+            accentTheme: .teal,
+            appearanceMode: .night,
+            battery: nil,
+            statusText: "Open Steady to sync",
+            shortStatus: "Syncing",
+            mediumStatus: "Open Steady",
+            sleepPct: nil,
+            balancePct: nil,
+            activityPct: nil,
+            widgetTakeaway: "Open Steady to sync your latest Body Battery and Apple Health data."
+        )
+    }
+
+    static var placeholder: WidgetSnapshot {
+        previewPlaceholder
     }
 
     static func formatShortDate(_ date: Date) -> String {
@@ -364,50 +390,82 @@ struct WidgetSnapshot: Codable, Equatable {
 
 enum SharedSnapshotStore {
     static let appGroupID = "group.com.bigdaddycool74.Steady"
-    private static let snapshotKey = "steady.widget.snapshot.v1"
+    static let snapshotKey = "steady.widget.snapshot.v1"
     private static let fileName = "steady_widget_snapshot.json"
 
+    private static var encoder: JSONEncoder {
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .iso8601
+        return enc
+    }
+
+    private static var decoder: JSONDecoder {
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        return dec
+    }
+
     static func save(_ snapshot: WidgetSnapshot) {
-        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        guard let data = try? encoder.encode(snapshot) else { return }
 
-        // 1. Write to App Group UserDefaults if available
-        if let groupDefaults = UserDefaults(suiteName: appGroupID) {
-            groupDefaults.set(data, forKey: snapshotKey)
-        }
-
-        // 2. Write to App Group container JSON file if available
+        // 1. Write to App Group container JSON file (most reliable across app & widget processes)
         if let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) {
             let fileURL = containerURL.appendingPathComponent(fileName)
-            try? data.write(to: fileURL, options: .atomic)
+            try? data.write(to: fileURL, options: [.atomic])
         }
 
-        // 3. Always mirror to standard UserDefaults as graceful fallback for sideloaded builds
+        // 2. Write to App Group UserDefaults if available
+        if let groupDefaults = UserDefaults(suiteName: appGroupID) {
+            groupDefaults.set(data, forKey: snapshotKey)
+            groupDefaults.synchronize()
+        }
+
+        // 3. Mirror to standard UserDefaults as fallback when App Group entitlements are absent
         UserDefaults.standard.set(data, forKey: snapshotKey)
+        UserDefaults.standard.synchronize()
     }
 
     static func load() -> WidgetSnapshot {
-        // 1. Try App Group JSON file
+        var candidates: [WidgetSnapshot] = []
+
+        // 1. App Group container JSON file
         if let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) {
             let fileURL = containerURL.appendingPathComponent(fileName)
             if let data = try? Data(contentsOf: fileURL),
-               let decoded = try? JSONDecoder().decode(WidgetSnapshot.self, from: data) {
-                return decoded
+               let decoded = decodeSnapshot(from: data) {
+                candidates.append(decoded)
             }
         }
 
-        // 2. Try App Group UserDefaults
-        if let groupDefaults = UserDefaults(suiteName: appGroupID),
-           let data = groupDefaults.data(forKey: snapshotKey),
-           let decoded = try? JSONDecoder().decode(WidgetSnapshot.self, from: data) {
-            return decoded
+        // 2. App Group UserDefaults
+        if let groupDefaults = UserDefaults(suiteName: appGroupID) {
+            groupDefaults.synchronize()
+            if let data = groupDefaults.data(forKey: snapshotKey),
+               let decoded = decodeSnapshot(from: data) {
+                candidates.append(decoded)
+            }
         }
 
-        // 3. Try local standard UserDefaults fallback
+        // 3. Local standard UserDefaults fallback
         if let data = UserDefaults.standard.data(forKey: snapshotKey),
-           let decoded = try? JSONDecoder().decode(WidgetSnapshot.self, from: data) {
-            return decoded
+           let decoded = decodeSnapshot(from: data) {
+            candidates.append(decoded)
         }
 
-        return .placeholder
+        // Pick the newest valid snapshot across all storage layers
+        if let newest = candidates.max(by: { $0.updatedAt < $1.updatedAt }) {
+            return newest
+        }
+
+        // Never fall back to fake 78% / 82 / 76 / 64 numbers in a live widget
+        return .awaitingSync
+    }
+
+    private static func decodeSnapshot(from data: Data) -> WidgetSnapshot? {
+        if let isoDecoded = try? decoder.decode(WidgetSnapshot.self, from: data) {
+            return isoDecoded
+        }
+        // Backwards-compatible decode for any previously saved default-date snapshots
+        return try? JSONDecoder().decode(WidgetSnapshot.self, from: data)
     }
 }

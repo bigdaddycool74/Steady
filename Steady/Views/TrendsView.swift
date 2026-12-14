@@ -27,7 +27,14 @@ struct TrendsView: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 10)
-            .padding(.bottom, 28)
+            .padding(.bottom, 36)
+        }
+        .contentMargins(.bottom, 32, for: .scrollContent)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            palette.appBackground
+                .opacity(0.94)
+                .frame(height: 1)
+                .background(palette.appBackground.opacity(0.94).ignoresSafeArea(edges: .top))
         }
         .background(palette.appBackground.ignoresSafeArea())
         .onChange(of: store.selectedRange) { _, _ in
@@ -242,19 +249,22 @@ struct TrendsView: View {
                         }
                     }
                     .chartYScale(domain: 0...100)
-                    .chartXScale(domain: -0.35...(Double(max(1, summary.points.count - 1)) + 0.35))
+                    .chartXScale(domain: -0.45...(Double(max(1, summary.points.count - 1)) + 0.55))
                     .chartYAxis(.hidden)
                     .chartXAxis {
                         AxisMarks(values: summary.points.map(\.index)) { value in
-                            AxisValueLabel {
+                            AxisValueLabel(centered: true) {
                                 if let idx = value.as(Int.self), idx >= 0, idx < summary.points.count {
                                     Text(summary.points[idx].label)
-                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .font(.system(size: 10, weight: .semibold))
                                         .foregroundStyle(palette.textSecondary)
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
                                 }
                             }
                         }
                     }
+                    .padding(.horizontal, 6)
                     .chartOverlay { proxy in
                         GeometryReader { geo in
                             ZStack(alignment: .topLeading) {

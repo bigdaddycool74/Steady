@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct SteadyApp: App {
     @StateObject private var store = SteadyStore()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -12,6 +13,18 @@ struct SteadyApp: App {
                 .tint(store.accentTheme.primary)
                 .task {
                     await store.initialLoad()
+                }
+                .onChange(of: scenePhase) { _, newPhase in
+                    switch newPhase {
+                    case .active:
+                        Task {
+                            await store.refreshHealthData(requestAuthorizationIfNeeded: false)
+                        }
+                    case .background, .inactive:
+                        store.syncWidgetSnapshot()
+                    @unknown default:
+                        break
+                    }
                 }
         }
     }

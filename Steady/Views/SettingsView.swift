@@ -24,7 +24,14 @@ struct SettingsView: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 10)
-            .padding(.bottom, 32)
+            .padding(.bottom, 40)
+        }
+        .contentMargins(.bottom, 32, for: .scrollContent)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            palette.appBackground
+                .opacity(0.94)
+                .frame(height: 1)
+                .background(palette.appBackground.opacity(0.94).ignoresSafeArea(edges: .top))
         }
         .background(palette.appBackground.ignoresSafeArea())
     }

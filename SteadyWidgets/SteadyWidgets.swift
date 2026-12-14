@@ -10,11 +10,11 @@ struct SteadyWidgetEntry: TimelineEntry {
 
 struct SteadyWidgetProvider: TimelineProvider {
     func placeholder(in context: Context) -> SteadyWidgetEntry {
-        SteadyWidgetEntry(date: Date(), snapshot: .placeholder)
+        SteadyWidgetEntry(date: Date(), snapshot: .previewPlaceholder)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (SteadyWidgetEntry) -> Void) {
-        let snapshot = context.isPreview ? .placeholder : SharedSnapshotStore.load()
+        let snapshot = context.isPreview ? .previewPlaceholder : SharedSnapshotStore.load()
         completion(SteadyWidgetEntry(date: Date(), snapshot: snapshot))
     }
 
@@ -109,13 +109,31 @@ struct SteadyWidgetEntryView: View {
                 }
             }
 
-            Text(snap.statusText)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(accent.primary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            HStack(spacing: 4) {
+                if snap.healthState == .partial || snap.healthState == .missing {
+                    Circle()
+                        .fill(snap.healthState.dotColor)
+                        .frame(width: 6, height: 6)
+                }
+                Text(snap.statusText)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(statusColor(for: snap, accent: accent))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
         }
         .padding(.vertical, 2)
+    }
+
+    private func statusColor(for snap: WidgetSnapshot, accent: AccentTheme) -> Color {
+        switch snap.healthState {
+        case .connected, .sample:
+            return accent.primary
+        case .partial:
+            return SteadyPalette.partialAmber
+        case .missing:
+            return palette.textSecondary
+        }
     }
 
     // MARK: - Medium Widget (.systemMedium)
@@ -193,11 +211,18 @@ struct SteadyWidgetEntryView: View {
                         .foregroundStyle(palette.textSecondary)
                 }
 
-                Text(snap.statusText)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(accent.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                HStack(spacing: 5) {
+                    if snap.healthState == .partial || snap.healthState == .missing {
+                        Circle()
+                            .fill(snap.healthState.dotColor)
+                            .frame(width: 6, height: 6)
+                    }
+                    Text(snap.statusText)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(statusColor(for: snap, accent: accent))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
 
                 Text(snap.widgetTakeaway)
                     .font(.system(size: 11.5, weight: .regular))
