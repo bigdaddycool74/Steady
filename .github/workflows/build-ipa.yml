@@ -20,23 +20,29 @@ jobs:
             brew install xcodegen
           fi
 
-      - name: Set incremental build number in project.yml
+      - name: Set incremental version and build number in project.yml
         env:
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
           python3 - <<'PY'
           import os, re
           build_num = os.environ["BUILD_NUMBER"]
+          marketing_version = f"0.0.{build_num}"
           with open("project.yml", "r", encoding="utf-8") as f:
               content = f.read()
           updated = re.sub(
+              r'(MARKETING_VERSION:\s*)"[^"]*"',
+              rf'\1"{marketing_version}"',
+              content,
+          )
+          updated = re.sub(
               r'(CURRENT_PROJECT_VERSION:\s*)"[^"]*"',
               rf'\1"{build_num}"',
-              content,
+              updated,
           )
           with open("project.yml", "w", encoding="utf-8") as f:
               f.write(updated)
-          print(f"Updated CURRENT_PROJECT_VERSION to {build_num}")
+          print(f"Updated MARKETING_VERSION to {marketing_version} and CURRENT_PROJECT_VERSION to {build_num}")
           PY
 
       - name: Generate Xcode project
@@ -95,9 +101,12 @@ jobs:
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
           python3 - <<'PY'
+          from datetime import datetime, timezone
           import json, os
 
           build_num = str(os.environ["BUILD_NUMBER"])
+          marketing_version = f"0.0.{build_num}"
+          version_date = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
           ipa_size = int(os.environ["IPA_SIZE"])
 
           repo = {
@@ -110,7 +119,8 @@ jobs:
                       "developerName": "bigdaddycool74",
                       "subtitle": "Calm daily energy & pace tracker",
                       "localizedDescription": "Steady - simple daily wellness pulse with Body Battery, Sleep, Balance, Activity sweet spot trends, and widgets.",
-                      "version": "0.0.2",
+                      "version": marketing_version,
+                      "versionDate": version_date,
                       "buildVersion": build_num,
                       "size": ipa_size,
                       "downloadURL": f"https://repo.bigdaddycool74.duckdns.org/8e09edb50bf32fa0eda17c22/steady/ipas/Steady-b{build_num}.ipa",
