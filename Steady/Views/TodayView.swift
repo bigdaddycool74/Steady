@@ -38,11 +38,11 @@ struct TodayView: View {
             .padding(.bottom, 36)
         }
         .contentMargins(.bottom, 32, for: .scrollContent)
+        .clipped()
         .safeAreaInset(edge: .top, spacing: 0) {
             palette.appBackground
-                .opacity(0.94)
-                .frame(height: 1)
-                .background(palette.appBackground.opacity(0.94).ignoresSafeArea(edges: .top))
+                .frame(height: 0)
+                .background(palette.appBackground.ignoresSafeArea(edges: .top))
         }
         .background(palette.appBackground.ignoresSafeArea())
         .refreshable {

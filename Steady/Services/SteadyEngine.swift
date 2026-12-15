@@ -235,9 +235,17 @@ enum SteadyEngine {
             let missingList = missingParts.joined(separator: " & ")
 
             let summary = "Partial Apple Health data synced. \(missingList) hasn’t arrived yet, so Body Battery is a gentle estimate."
-            let takeaway = raw.sleepMinutes != nil
-                ? "Based on \(sleepSub) of sleep and available signals, you look well-positioned for a calm, steady afternoon."
-                : "Steady is using your available Apple Health signals right now and will refine your score automatically as more data arrives."
+            let takeaway: String
+            if let sleepMinutes = raw.sleepMinutes {
+                let ratio = sleepMinutes / max(360.0, Double(sleepTargetMinutes))
+                if ratio < 0.75 {
+                    takeaway = "A shorter sleep window (\(sleepSub)) leaves a lighter buffer today. Keep your pace gentle while Steady waits for remaining signals."
+                } else {
+                    takeaway = "Based on \(sleepSub) of sleep and available signals, you look well-positioned for a calm, steady afternoon."
+                }
+            } else {
+                takeaway = "Steady is using your available Apple Health signals right now and will refine your score automatically as more data arrives."
+            }
 
             var highlights: [HighlightSignal] = []
             if let sleepMinutes = raw.sleepMinutes {
@@ -299,19 +307,49 @@ enum SteadyEngine {
         }
 
         // 5. Full Connected / Sample Messaging
+        let sleepRatio = raw.sleepMinutes.map { $0 / max(360.0, Double(sleepTargetMinutes)) }
+        let isShortSleep = (sleepRatio ?? 1.0) < 0.75
+        let isModerateSleep = (sleepRatio ?? 1.0) >= 0.75 && (sleepRatio ?? 1.0) < 0.90
+        let targetStr = formatDuration(minutes: Double(sleepTargetMinutes))
+
         var statusText = battery >= 70 ? "Charging · Good baseline" : (battery >= 50 ? "Steady · Moderate reserve" : "Low reserve · Rest gently")
         var shortWidgetStatus = battery >= 70 ? "Charging" : (battery >= 50 ? "Steady" : "Resting")
         var mediumWidgetStatus = battery >= 70 ? "Good baseline" : (battery >= 50 ? "Balanced day" : "Take it easy")
 
-        var summaryText = battery >= 70
-            ? "You’re well charged today. A steady pace with light movement will keep your evening energy high."
-            : "Your reserves are moderate today. Keep movement relaxed and leave space for an easy evening reset."
+        var summaryText: String
+        if battery >= 70 {
+            summaryText = "You’re well charged today. A steady pace with light movement will keep your evening energy high."
+        } else if battery >= 50 {
+            summaryText = "Your reserves are moderate today. Keep movement relaxed and leave space for an easy evening reset."
+        } else {
+            summaryText = "Your energy reserve is running low today. Keep your pace gentle, take short breaks, and prioritize an earlier night."
+        }
 
-        var takeawayText = activityStyle == .active
-            ? "Your overnight recharge gives you room for a brisk 40-minute session while staying comfortably inside your active band."
-            : "Your overnight sleep gave you a solid buffer. A 25–35 minute walk or easy mobility session fits right in your sweet spot without dipping into tomorrow’s reserves."
+        var takeawayText: String
+        if isShortSleep {
+            takeawayText = "A shorter sleep window (\(sleepSub) vs. \(targetStr) target) leaves a lighter buffer today. Keep movement gentle—like a short walk or light stretching—and aim for an earlier wind-down tonight."
+        } else if battery < 55 || (balancePct ?? 100) < 58 {
+            takeawayText = "Your recovery buffer is lighter today. Favor light movement, unhurried pacing, and an earlier evening reset to help tomorrow’s battery bounce back."
+        } else if isModerateSleep {
+            takeawayText = activityStyle == .active
+                ? "You got a decent overnight recharge, just shy of your target. A moderate 25–35 minute session keeps you moving smoothly without overdrawing tomorrow’s reserves."
+                : "You got a decent overnight recharge, just shy of your target. An easy 20–30 minute walk or light mobility fits nicely in your comfort band today."
+        } else {
+            takeawayText = activityStyle == .active
+                ? "Your overnight recharge gives you room for a brisk 40-minute session while staying comfortably inside your active band."
+                : "Your overnight sleep gave you a solid buffer. A 25–35 minute walk or easy mobility session fits right in your sweet spot without dipping into tomorrow’s reserves."
+        }
 
-        var widgetTakeaway = "Well charged today — a steady pace keeps evening energy high."
+        var widgetTakeaway: String
+        if isShortSleep {
+            widgetTakeaway = "Shorter sleep window today — keep your pace gentle and wind down early."
+        } else if battery < 50 {
+            widgetTakeaway = "Lighter reserve today — favor gentle movement and extra rest."
+        } else if battery < 70 {
+            widgetTakeaway = "Moderate reserve today — keep movement relaxed and steady."
+        } else {
+            widgetTakeaway = "Well charged today — a steady pace keeps evening energy high."
+        }
 
         if checkin == .rested {
             statusText = "Charging · Feeling strong"
@@ -329,13 +367,32 @@ enum SteadyEngine {
 
         let rhrVal = raw.restingHeartRate.map { "\(Int($0.rounded())) bpm" } ?? "--"
         let rhrSub: String = {
-            if let rhr = raw.restingHeartRate, let base = raw.baselineRestingHeartRate {
+            guard let rhr = raw.restingHeartRate else {
+                return "No overnight reading yet"
+            }
+            if let base = raw.baselineRestingHeartRate {
                 let diff = Int((base - rhr).rounded())
                 if diff > 0 { return "\(diff) bpm calmer than avg" }
                 if diff < 0 { return "\(abs(diff)) bpm above avg" }
                 return "Right at your baseline"
             }
-            return "Calm overnight pulse"
+            return "Synced from Apple Health"
+        }()
+
+        let rechargeSub: String = {
+            guard raw.sleepMinutes != nil else { return "Waiting for sleep data" }
+            if isShortSleep { return "Shorter recovery window" }
+            if isModerateSleep { return "Moderate recovery window" }
+            return "Strong recovery window"
+        }()
+
+        let movementSub: String = {
+            switch zone {
+            case .resting: return "Light daytime load"
+            case .sweetSpot: return "Comfortable daytime load"
+            case .overdoing: return "Higher daytime load"
+            case nil: return "No movement reading yet"
+            }
         }()
 
         let activeVal = raw.estimatedActiveMinutes.map { "\($0) min" } ?? (raw.steps.map { "\(formatSteps($0))" } ?? "--")
@@ -343,7 +400,7 @@ enum SteadyEngine {
             HighlightSignal(
                 color: accent.primary,
                 label: "Overnight Recharge",
-                subtitle: "Strong recovery window",
+                subtitle: rechargeSub,
                 value: overnightRecharge.map { "+\($0)%" } ?? "--"
             ),
             HighlightSignal(
@@ -355,7 +412,7 @@ enum SteadyEngine {
             HighlightSignal(
                 color: SteadyPalette.activityPrimary,
                 label: "Movement Pace",
-                subtitle: "Comfortable daytime load",
+                subtitle: movementSub,
                 value: activeVal
             )
         ]
@@ -446,9 +503,19 @@ enum SteadyEngine {
                     RingMetricItem(label: "Target", value: targetStr)
                 ]
 
-            let desc = !hasSleep
-                ? "Sleep duration and restorative stages will appear here once Apple Health sleep data is connected."
-                : "You slept close to your personal target with a balanced share of deep and REM sleep for steady morning energy."
+            let desc: String
+            if !hasSleep {
+                desc = "Sleep duration and restorative stages will appear here once Apple Health sleep data is connected."
+            } else {
+                let ratio = (snapshot.rawMetrics.sleepMinutes ?? 0) / max(360.0, Double(sleepTargetMinutes))
+                if ratio < 0.75 {
+                    desc = "You slept \(snapshot.sleepSub) against your \(targetStr) target — a shorter sleep window that leaves a lighter recovery buffer today. Keep your pace gentle and aim for an earlier night."
+                } else if ratio < 0.90 {
+                    desc = "You logged \(snapshot.sleepSub), slightly below your \(targetStr) target. You have a moderate buffer for today, and an earlier wind-down tonight will help top up your reserves."
+                } else {
+                    desc = "You slept close to your personal target with a balanced share of deep and REM sleep for steady morning energy."
+                }
+            }
 
             return RingBreakdown(
                 type: .sleep,
@@ -470,9 +537,26 @@ enum SteadyEngine {
                 RingMetricItem(label: "State", value: stateStr)
             ]
 
-            let desc = !hasBalance
-                ? "Overnight heart rate variability is still syncing from Apple Health, so Balance will update automatically once available."
-                : "Your resting heart rate and overnight HRV point to a calm, well-recovered nervous system."
+            let isHRVLow: Bool = {
+                guard let hrv = snapshot.rawMetrics.hrvSDNN else { return false }
+                let base = max(25.0, snapshot.rawMetrics.baselineHRV ?? 58.0)
+                return hrv < base * 0.85 || hrv < 35.0
+            }()
+
+            let desc: String
+            if !hasBalance {
+                desc = "Overnight heart rate variability is still syncing from Apple Health, so Balance will update automatically once available."
+            } else if snapshot.balanceSub == "Strained" || isHRVLow {
+                if snapshot.rawMetrics.restingHeartRate == nil {
+                    desc = "Your overnight HRV is below baseline, pointing to elevated strain and extra recovery needs. Keep intensity light today and prioritize rest."
+                } else {
+                    desc = "Your recovery signals point to elevated strain and a nervous system that needs extra rest today. Favor lighter movement and an unhurried evening."
+                }
+            } else if snapshot.balanceSub == "Steady" {
+                desc = "Your recovery signals sit near baseline — steady enough for a normal, balanced day without pushing into high intensity."
+            } else {
+                desc = "Your resting heart rate and overnight HRV point to a calm, well-recovered nervous system."
+            }
 
             return RingBreakdown(
                 type: .balance,

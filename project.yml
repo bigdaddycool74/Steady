@@ -74,6 +74,7 @@ targets:
     dependencies:
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework
+      - sdk: Security.framework
 
 schemes:
   Steady:

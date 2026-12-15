@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import SwiftUI
 
 // MARK: - Core Enums
@@ -386,12 +387,14 @@ struct WidgetSnapshot: Codable, Equatable {
     }
 }
 
-// MARK: - Shared App Group Store (with graceful sideload fallback)
+// MARK: - Shared App Group Store (with graceful sideload & Keychain fallback)
 
 enum SharedSnapshotStore {
     static let appGroupID = "group.com.bigdaddycool74.Steady"
     static let snapshotKey = "steady.widget.snapshot.v1"
     private static let fileName = "steady_widget_snapshot.json"
+    private static let keychainService = "com.bigdaddycool74.Steady.widgetSnapshot"
+    private static let keychainAccount = "steady.widget.snapshot.v1"
 
     private static var encoder: JSONEncoder {
         let enc = JSONEncoder()
@@ -405,22 +408,67 @@ enum SharedSnapshotStore {
         return dec
     }
 
+    /// Resolves candidate App Group identifiers dynamically so re-signed / sideloaded builds
+    /// (AltStore, SideStore, FlareStore, Sideloadly, or custom team prefixes) share the exact same container.
+    static var resolvedAppGroupIDs: [String] {
+        var ids: [String] = []
+
+        if let altGroups = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] {
+            ids.append(contentsOf: altGroups)
+        }
+        if let infoGroups = Bundle.main.object(forInfoDictionaryKey: "AppGroups") as? [String] {
+            ids.append(contentsOf: infoGroups)
+        }
+        if let explicitGroup = Bundle.main.object(forInfoDictionaryKey: "SteadyAppGroupID") as? String,
+           !explicitGroup.isEmpty {
+            ids.append(explicitGroup)
+        }
+
+        if let bundleID = Bundle.main.bundleIdentifier, !bundleID.isEmpty {
+            let hostBundleID: String
+            if bundleID.hasSuffix(".widgets") {
+                hostBundleID = String(bundleID.dropLast(".widgets".count))
+            } else if bundleID.hasSuffix(".widget") {
+                hostBundleID = String(bundleID.dropLast(".widget".count))
+            } else {
+                hostBundleID = bundleID
+            }
+            if !hostBundleID.isEmpty {
+                ids.append("group.\(hostBundleID)")
+            }
+        }
+
+        ids.append(appGroupID)
+
+        var seen = Set<String>()
+        return ids.filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
     static func save(_ snapshot: WidgetSnapshot) {
         guard let data = try? encoder.encode(snapshot) else { return }
 
-        // 1. Write to App Group container JSON file (most reliable across app & widget processes)
-        if let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) {
-            let fileURL = containerURL.appendingPathComponent(fileName)
-            try? data.write(to: fileURL, options: [.atomic])
+        // 1. Write atomically to every accessible App Group container JSON file + group UserDefaults
+        for groupID in resolvedAppGroupIDs {
+            if let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID) {
+                let fileURL = containerURL.appendingPathComponent(fileName)
+                try? FileManager.default.createDirectory(
+                    at: containerURL,
+                    withIntermediateDirectories: true,
+                    attributes: nil
+                )
+                try? data.write(to: fileURL, options: [.atomic])
+            }
+
+            if let groupDefaults = UserDefaults(suiteName: groupID) {
+                groupDefaults.set(data, forKey: snapshotKey)
+                groupDefaults.synchronize()
+            }
         }
 
-        // 2. Write to App Group UserDefaults if available
-        if let groupDefaults = UserDefaults(suiteName: appGroupID) {
-            groupDefaults.set(data, forKey: snapshotKey)
-            groupDefaults.synchronize()
-        }
+        // 2. Write to shared Keychain item (works across app & widget even when App Groups are stripped/re-signed)
+        saveToKeychain(data: data)
 
-        // 3. Mirror to standard UserDefaults as fallback when App Group entitlements are absent
+        // 3. Mirror to standard UserDefaults as local fallback
         UserDefaults.standard.set(data, forKey: snapshotKey)
         UserDefaults.standard.synchronize()
     }
@@ -428,20 +476,28 @@ enum SharedSnapshotStore {
     static func load() -> WidgetSnapshot {
         var candidates: [WidgetSnapshot] = []
 
-        // 1. App Group container JSON file
-        if let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) {
-            let fileURL = containerURL.appendingPathComponent(fileName)
-            if let data = try? Data(contentsOf: fileURL),
-               let decoded = decodeSnapshot(from: data) {
-                candidates.append(decoded)
+        // 1. App Group container JSON file & App Group UserDefaults across all resolved group IDs
+        for groupID in resolvedAppGroupIDs {
+            if let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID) {
+                let fileURL = containerURL.appendingPathComponent(fileName)
+                if let data = try? Data(contentsOf: fileURL),
+                   let decoded = decodeSnapshot(from: data) {
+                    candidates.append(decoded)
+                }
+            }
+
+            if let groupDefaults = UserDefaults(suiteName: groupID) {
+                groupDefaults.synchronize()
+                if let data = groupDefaults.data(forKey: snapshotKey),
+                   let decoded = decodeSnapshot(from: data) {
+                    candidates.append(decoded)
+                }
             }
         }
 
-        // 2. App Group UserDefaults
-        if let groupDefaults = UserDefaults(suiteName: appGroupID) {
-            groupDefaults.synchronize()
-            if let data = groupDefaults.data(forKey: snapshotKey),
-               let decoded = decodeSnapshot(from: data) {
+        // 2. Shared Keychain fallback (searches all accessible keychain access groups)
+        for data in loadAllFromKeychain() {
+            if let decoded = decodeSnapshot(from: data) {
                 candidates.append(decoded)
             }
         }
@@ -452,13 +508,68 @@ enum SharedSnapshotStore {
             candidates.append(decoded)
         }
 
-        // Pick the newest valid snapshot across all storage layers
-        if let newest = candidates.max(by: { $0.updatedAt < $1.updatedAt }) {
+        // Pick the newest valid snapshot across all storage layers; break close ties in favor of live data
+        if let newest = candidates.max(by: { lhs, rhs in
+            let delta = rhs.updatedAt.timeIntervalSince(lhs.updatedAt)
+            if abs(delta) < 1.0 {
+                return lhs.battery == nil && rhs.battery != nil
+            }
+            return lhs.updatedAt < rhs.updatedAt
+        }) {
             return newest
         }
 
         // Never fall back to fake 78% / 82 / 76 / 64 numbers in a live widget
         return .awaitingSync
+    }
+
+    private static func saveToKeychain(data: Data) {
+        let baseQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount
+        ]
+
+        let updateAttributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
+        ]
+
+        let updateStatus = SecItemUpdate(baseQuery as CFDictionary, updateAttributes as CFDictionary)
+        if updateStatus == errSecItemNotFound {
+            var addQuery = baseQuery
+            addQuery[kSecValueData as String] = data
+            addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            _ = SecItemAdd(addQuery as CFDictionary, nil)
+        } else if updateStatus != errSecSuccess {
+            SecItemDelete(baseQuery as CFDictionary)
+            var addQuery = baseQuery
+            addQuery[kSecValueData as String] = data
+            addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            _ = SecItemAdd(addQuery as CFDictionary, nil)
+        }
+    }
+
+    private static func loadAllFromKeychain() -> [Data] {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let result else { return [] }
+
+        if let items = result as? [Data] {
+            return items
+        }
+        if let single = result as? Data {
+            return [single]
+        }
+        return []
     }
 
     private static func decodeSnapshot(from data: Data) -> WidgetSnapshot? {

@@ -17,6 +17,7 @@ struct SteadyApp: App {
                 .onChange(of: scenePhase) { _, newPhase in
                     switch newPhase {
                     case .active:
+                        store.syncWidgetSnapshot()
                         Task {
                             await store.refreshHealthData(requestAuthorizationIfNeeded: false)
                         }

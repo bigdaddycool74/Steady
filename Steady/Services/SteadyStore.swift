@@ -265,6 +265,9 @@ final class SteadyStore: ObservableObject {
     }
 
     func syncWidgetSnapshot() {
+        // Avoid overwriting a previously synced widget snapshot with the pre-sync placeholder state
+        guard lastSyncedAt != nil || todaySnapshot.healthState != .missing else { return }
+
         let now = Date()
         let widgetSnapshot = WidgetSnapshot(
             updatedAt: now,
