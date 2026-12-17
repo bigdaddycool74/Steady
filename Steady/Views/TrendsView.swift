@@ -148,7 +148,7 @@ struct TrendsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 SteadyCardHeader(
                     title: "Activity Pace Comfort Band",
-                    badge: selectedPoint?.zone.rawValue ?? "Sweet Spot"
+                    badge: selectedPoint?.zone.rawValue ?? "No Data"
                 )
 
                 if summary.points.isEmpty {
@@ -165,7 +165,7 @@ struct TrendsView: View {
                     .frame(height: 150)
                 } else {
                     let minX = -0.5
-                    let maxX = Double(max(1, summary.points.count - 1)) + 0.5
+                    let maxX = Double(max(0, summary.points.count - 1)) + 0.5
 
                     Chart {
                         // Overdoing zone wash
@@ -259,8 +259,7 @@ struct TrendsView: View {
                             AxisValueLabel(centered: false, anchor: .top) {
                                 if let rawIdx = value.as(Double.self) {
                                     let idx = Int(rawIdx.rounded())
-                                    if idx >= 0, idx < summary.points.count {
-                                        let pt = summary.points[idx]
+                                    if let pt = summary.points.first(where: { $0.index == idx }) {
                                         let isSelected = selectedPoint?.id == pt.id
                                         Text(pt.label)
                                             .font(.system(size: 10, weight: isSelected ? .bold : .semibold))

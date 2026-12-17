@@ -257,10 +257,17 @@ enum SteadyEngine {
                 ))
             }
             if let activeMin = raw.estimatedActiveMinutes, let zone {
+                let paceSubtitle: String = {
+                    switch zone {
+                    case .overdoing: return "\(max(0, activeMin)) min · above comfort band"
+                    case .resting: return "\(max(0, activeMin)) min · light pace"
+                    case .sweetSpot: return "\(max(0, activeMin)) min in comfort band"
+                    }
+                }()
                 highlights.append(HighlightSignal(
                     color: SteadyPalette.activityPrimary,
                     label: "Active Pace",
-                    subtitle: "\(activeMin) min in comfort band",
+                    subtitle: paceSubtitle,
                     value: zone.rawValue
                 ))
             }
@@ -457,6 +464,17 @@ enum SteadyEngine {
 
         switch ring {
         case .battery:
+            let dayDrainValue: String = {
+                if snapshot.paceZone == .overdoing { return "High" }
+                if snapshot.checkin == .tired { return "Gentle" }
+                switch snapshot.paceZone {
+                case .resting: return "Minimal"
+                case .sweetSpot: return "Steady"
+                case .overdoing: return "High"
+                case nil: return "Light"
+                }
+            }()
+
             let metrics: [RingMetricItem] = isMissing
                 ? [
                     RingMetricItem(label: "Current", value: "--"),
@@ -466,7 +484,7 @@ enum SteadyEngine {
                 : [
                     RingMetricItem(label: "Current", value: snapshot.battery.map { "\($0)%" } ?? "--"),
                     RingMetricItem(label: "Overnight", value: snapshot.overnightRechargePct.map { "+\($0)%" } ?? "--"),
-                    RingMetricItem(label: "Day Drain", value: snapshot.checkin == .tired ? "Gentle" : "Light")
+                    RingMetricItem(label: "Day Drain", value: dayDrainValue)
                 ]
 
             let desc: String
@@ -568,8 +586,8 @@ enum SteadyEngine {
 
         case .activity:
             let hasActivity = snapshot.activityPct != nil
-            let activeStr = snapshot.rawMetrics.estimatedActiveMinutes.map { "\($0) min" } ?? "--"
-            let stepsStr = snapshot.rawMetrics.steps.map { formatSteps($0) } ?? "--"
+            let activeStr = snapshot.rawMetrics.estimatedActiveMinutes.map { "\(max(0, $0)) min" } ?? "--"
+            let stepsStr = snapshot.rawMetrics.steps.map { formatSteps(max(0, $0)) } ?? "--"
             let zoneStr = snapshot.paceZone?.rawValue ?? "--"
 
             let metrics = [
@@ -579,8 +597,10 @@ enum SteadyEngine {
             ]
 
             let desc: String
-            if !hasActivity {
+            if isMissing {
                 desc = "Daily movement and comfort-band pacing will populate automatically once Apple Health activity is enabled."
+            } else if !hasActivity {
+                desc = "No movement has been recorded yet today. Your comfort-band pace will update automatically once steps or active energy come in."
             } else {
                 switch snapshot.paceZone {
                 case .overdoing:
@@ -718,64 +738,81 @@ enum SteadyEngine {
         let monthFormatter = DateFormatter()
         monthFormatter.dateFormat = "MMM"
 
+        let shortDateFormatter = DateFormatter()
+        shortDateFormatter.dateFormat = "MMM d"
+
         switch range {
         case .sevenDays:
             return days.enumerated().map { idx, day in
-                let pace = computePaceIndex(steps: day.steps, activeEnergyKcal: day.activeEnergyKcal, activityStyle: activityStyle) ?? 45
-                let z = paceZone(for: pace, activityStyle: activityStyle)
+                let rawPace = computePaceIndex(steps: day.steps, activeEnergyKcal: day.activeEnergyKcal, activityStyle: activityStyle) ?? 18.0
+                let roundedPace = rawPace.rounded()
+                let z = paceZone(for: roundedPace, activityStyle: activityStyle)
                 let label = dayFormatter.string(from: day.date)
-                return TrendChartPoint(id: "7d-\(idx)", index: idx, label: label, paceIndex: pace.rounded(), zone: z, date: day.date)
+                return TrendChartPoint(id: "7d-\(idx)-\(label)", index: idx, label: label, paceIndex: roundedPace, zone: z, date: day.date)
             }
 
         case .thirtyDays:
-            // Bucket into 5 periods (W1..W4, Now)
-            return bucketPoints(days: days, bucketCount: 5, labels: ["W1", "W2", "W3", "W4", "Now"], activityStyle: activityStyle)
+            // Bucket into up to 5 periods (W1..W4, Now)
+            return bucketPoints(days: days, bucketCount: 5, labelMode: .weeklyToNow, monthFormatter: monthFormatter, shortDateFormatter: shortDateFormatter, activityStyle: activityStyle)
 
         case .ninetyDays:
-            let bucketCount = 3
-            let chunkSize = max(1, days.count / bucketCount)
-            var labels: [String] = []
-            for i in 0..<bucketCount {
-                let sampleIdx = min(days.count - 1, i * chunkSize + chunkSize / 2)
-                labels.append(monthFormatter.string(from: days[sampleIdx].date))
-            }
-            return bucketPoints(days: days, bucketCount: bucketCount, labels: labels, activityStyle: activityStyle)
+            return bucketPoints(days: days, bucketCount: 3, labelMode: .calendarPeriod, monthFormatter: monthFormatter, shortDateFormatter: shortDateFormatter, activityStyle: activityStyle)
 
         case .all:
             let bucketCount = min(6, max(3, days.count / 15))
-            let chunkSize = max(1, days.count / bucketCount)
-            var labels: [String] = []
-            for i in 0..<bucketCount {
-                let sampleIdx = min(days.count - 1, i * chunkSize + chunkSize / 2)
-                labels.append(monthFormatter.string(from: days[sampleIdx].date))
-            }
-            return bucketPoints(days: days, bucketCount: bucketCount, labels: labels, activityStyle: activityStyle)
+            return bucketPoints(days: days, bucketCount: bucketCount, labelMode: .calendarPeriod, monthFormatter: monthFormatter, shortDateFormatter: shortDateFormatter, activityStyle: activityStyle)
         }
+    }
+
+    private enum BucketLabelMode {
+        case weeklyToNow
+        case calendarPeriod
     }
 
     private static func bucketPoints(
         days: [DailyRawMetrics],
         bucketCount: Int,
-        labels: [String],
+        labelMode: BucketLabelMode,
+        monthFormatter: DateFormatter,
+        shortDateFormatter: DateFormatter,
         activityStyle: ActivityStyle
     ) -> [TrendChartPoint] {
         guard !days.isEmpty else { return [] }
-        let chunkSize = max(1, Int(ceil(Double(days.count) / Double(bucketCount))))
-        var result: [TrendChartPoint] = []
+        let effectiveBuckets = min(bucketCount, days.count)
+        let chunkSize = max(1, Int(ceil(Double(days.count) / Double(effectiveBuckets))))
+        var chunks: [[DailyRawMetrics]] = []
 
-        for i in 0..<bucketCount {
+        for i in 0..<effectiveBuckets {
             let start = i * chunkSize
             guard start < days.count else { break }
             let end = min(days.count, start + chunkSize)
-            let chunk = Array(days[start..<end])
+            chunks.append(Array(days[start..<end]))
+        }
+
+        let monthLabels = chunks.map { chunk -> String in
+            let midDate = chunk[chunk.count / 2].date
+            return monthFormatter.string(from: midDate)
+        }
+        let hasDuplicateMonths = Set(monthLabels).count < monthLabels.count
+
+        var result: [TrendChartPoint] = []
+        for (i, chunk) in chunks.enumerated() {
             let paces = chunk.compactMap {
                 computePaceIndex(steps: $0.steps, activeEnergyKcal: $0.activeEnergyKcal, activityStyle: activityStyle)
             }
-            let avgPace = paces.isEmpty ? 48.0 : (paces.reduce(0, +) / Double(paces.count))
-            let z = paceZone(for: avgPace, activityStyle: activityStyle)
-            let label = i < labels.count ? labels[i] : "P\(i + 1)"
+            let avgPace = paces.isEmpty ? 18.0 : (paces.reduce(0, +) / Double(paces.count))
+            let roundedPace = avgPace.rounded()
+            let z = paceZone(for: roundedPace, activityStyle: activityStyle)
             let repDate = chunk.last?.date ?? Date()
-            result.append(TrendChartPoint(id: "b-\(i)-\(label)", index: i, label: label, paceIndex: avgPace.rounded(), zone: z, date: repDate))
+            let label: String
+            switch labelMode {
+            case .weeklyToNow:
+                label = (i == chunks.count - 1) ? "Now" : "W\(i + 1)"
+            case .calendarPeriod:
+                let midDate = chunk[chunk.count / 2].date
+                label = hasDuplicateMonths ? shortDateFormatter.string(from: midDate) : monthLabels[i]
+            }
+            result.append(TrendChartPoint(id: "b-\(i)-\(label)", index: i, label: label, paceIndex: roundedPace, zone: z, date: repDate))
         }
         return result
     }
