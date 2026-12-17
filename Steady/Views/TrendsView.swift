@@ -164,11 +164,14 @@ struct TrendsView: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 150)
                 } else {
+                    let minX = -0.5
+                    let maxX = Double(max(1, summary.points.count - 1)) + 0.5
+
                     Chart {
                         // Overdoing zone wash
                         RectangleMark(
-                            xStart: .value("Start", 0),
-                            xEnd: .value("End", max(1, summary.points.count - 1)),
+                            xStart: .value("Start", minX),
+                            xEnd: .value("End", maxX),
                             yStart: .value("OverdoingLow", high),
                             yEnd: .value("OverdoingHigh", 100)
                         )
@@ -176,8 +179,8 @@ struct TrendsView: View {
 
                         // Sweet Spot shaded comfort zone
                         RectangleMark(
-                            xStart: .value("Start", 0),
-                            xEnd: .value("End", max(1, summary.points.count - 1)),
+                            xStart: .value("Start", minX),
+                            xEnd: .value("End", maxX),
                             yStart: .value("SweetLow", low),
                             yEnd: .value("SweetHigh", high)
                         )
@@ -199,8 +202,8 @@ struct TrendsView: View {
 
                         // Resting zone wash
                         RectangleMark(
-                            xStart: .value("Start", 0),
-                            xEnd: .value("End", max(1, summary.points.count - 1)),
+                            xStart: .value("Start", minX),
+                            xEnd: .value("End", maxX),
                             yStart: .value("RestLow", 0),
                             yEnd: .value("RestHigh", low)
                         )
@@ -209,7 +212,7 @@ struct TrendsView: View {
                         // Smooth pace curve
                         ForEach(summary.points) { pt in
                             LineMark(
-                                x: .value("Day", pt.index),
+                                x: .value("Day", Double(pt.index)),
                                 y: .value("Pace", pt.paceIndex)
                             )
                             .interpolationMethod(.catmullRom)
@@ -227,14 +230,14 @@ struct TrendsView: View {
                         ForEach(summary.points) { pt in
                             let isActive = selectedPoint?.id == pt.id
                             PointMark(
-                                x: .value("Day", pt.index),
+                                x: .value("Day", Double(pt.index)),
                                 y: .value("Pace", pt.paceIndex)
                             )
                             .symbolSize(isActive ? 95 : 58)
                             .foregroundStyle(palette.cardBackground)
 
                             PointMark(
-                                x: .value("Day", pt.index),
+                                x: .value("Day", Double(pt.index)),
                                 y: .value("Pace", pt.paceIndex)
                             )
                             .symbol {
@@ -249,17 +252,22 @@ struct TrendsView: View {
                         }
                     }
                     .chartYScale(domain: 0...100)
-                    .chartXScale(domain: -0.45...(Double(max(1, summary.points.count - 1)) + 0.55))
+                    .chartXScale(domain: minX...maxX)
                     .chartYAxis(.hidden)
                     .chartXAxis {
-                        AxisMarks(values: summary.points.map(\.index)) { value in
-                            AxisValueLabel(centered: true) {
-                                if let idx = value.as(Int.self), idx >= 0, idx < summary.points.count {
-                                    Text(summary.points[idx].label)
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(palette.textSecondary)
-                                        .lineLimit(1)
-                                        .fixedSize(horizontal: true, vertical: false)
+                        AxisMarks(values: summary.points.map { Double($0.index) }) { value in
+                            AxisValueLabel(centered: false, anchor: .top) {
+                                if let rawIdx = value.as(Double.self) {
+                                    let idx = Int(rawIdx.rounded())
+                                    if idx >= 0, idx < summary.points.count {
+                                        let pt = summary.points[idx]
+                                        let isSelected = selectedPoint?.id == pt.id
+                                        Text(pt.label)
+                                            .font(.system(size: 10, weight: isSelected ? .bold : .semibold))
+                                            .foregroundStyle(isSelected ? palette.textPrimary : palette.textSecondary)
+                                            .lineLimit(1)
+                                            .fixedSize(horizontal: true, vertical: false)
+                                    }
                                 }
                             }
                         }
@@ -317,7 +325,7 @@ struct TrendsView: View {
                                         DragGesture(minimumDistance: 0)
                                             .onChanged { value in
                                                 let plotFrame = proxy.plotFrame.map { geo[$0] } ?? geo.frame(in: .local)
-                                                let xPos = value.location.x - plotFrame.origin.x
+                                                let xPos = min(max(0, value.location.x - plotFrame.origin.x), plotFrame.width)
                                                 if let rawX: Double = proxy.value(atX: xPos) {
                                                     let nearest = summary.points.min {
                                                         abs(Double($0.index) - rawX) < abs(Double($1.index) - rawX)

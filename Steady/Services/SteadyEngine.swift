@@ -578,9 +578,19 @@ enum SteadyEngine {
                 RingMetricItem(label: "Zone", value: hasActivity ? zoneStr : "--")
             ]
 
-            let desc = !hasActivity
-                ? "Daily movement and comfort-band pacing will populate automatically once Apple Health activity is enabled."
-                : "Your movement sits comfortably inside today’s \(zoneStr.lowercased()) — active enough to build momentum without straining recovery."
+            let desc: String
+            if !hasActivity {
+                desc = "Daily movement and comfort-band pacing will populate automatically once Apple Health activity is enabled."
+            } else {
+                switch snapshot.paceZone {
+                case .overdoing:
+                    desc = "You’re pushing hard today, above your usual comfort band. Ease into a gentler pace and plan an easier evening so recovery stays on track."
+                case .resting:
+                    desc = "Your movement is on the lighter side today, keeping energy reserves conserved for rest and recovery."
+                case .sweetSpot, .none:
+                    desc = "Your movement sits comfortably inside today’s sweet spot — active enough to build momentum without straining recovery."
+                }
+            }
 
             return RingBreakdown(
                 type: .activity,
