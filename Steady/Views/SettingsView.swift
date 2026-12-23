@@ -34,6 +34,9 @@ struct SettingsView: View {
                 .background(palette.appBackground.opacity(0.94).ignoresSafeArea(edges: .top))
         }
         .background(palette.appBackground.ignoresSafeArea())
+        .onAppear {
+            store.refreshWidgetDiagnostics()
+        }
     }
 
     // MARK: - Header
@@ -130,6 +133,33 @@ struct SettingsView: View {
                         .font(.system(size: 11.5))
                         .foregroundStyle(palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Divider()
+                    .overlay(palette.borderSubtle)
+
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Widget Snapshot")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(palette.textPrimary)
+                        Text("Source: \(store.lastWidgetSource.displayLabel) · Fetched: \(store.formattedWidgetFetchedAt)")
+                            .font(.system(size: 11.5))
+                            .monospacedDigit()
+                            .foregroundStyle(palette.textSecondary)
+                    }
+
+                    Spacer()
+
+                    Text(store.lastWidgetIsStale ? "Stale" : "Fresh")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(store.lastWidgetIsStale ? SteadyPalette.partialAmber : accent.primary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule()
+                                .fill(store.lastWidgetIsStale ? SteadyPalette.partialAmber.opacity(0.16) : accent.softFill)
+                        )
                 }
             }
         }

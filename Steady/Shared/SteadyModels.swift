@@ -313,8 +313,21 @@ struct TrendSummary: Equatable {
 
 // MARK: - Shared Widget Snapshot (App Group)
 
+enum WidgetSnapshotSource: String, Codable, Equatable {
+    case live = "live"
+    case appGroup = "appGroup"
+    case localCacheStale = "local-cache/stale"
+
+    var displayLabel: String {
+        rawValue
+    }
+}
+
 struct WidgetSnapshot: Codable, Equatable {
     let updatedAt: Date
+    let fetchedAt: Date
+    let isStale: Bool
+    let source: WidgetSnapshotSource
     let dateLabel: String
     let shortDateLabel: String
     let healthState: HealthConnectionState
@@ -329,10 +342,108 @@ struct WidgetSnapshot: Codable, Equatable {
     let activityPct: Int?
     let widgetTakeaway: String
 
+    init(
+        updatedAt: Date,
+        fetchedAt: Date? = nil,
+        isStale: Bool = false,
+        source: WidgetSnapshotSource = .live,
+        dateLabel: String,
+        shortDateLabel: String,
+        healthState: HealthConnectionState,
+        accentTheme: AccentTheme,
+        appearanceMode: AppearanceMode,
+        battery: Int?,
+        statusText: String,
+        shortStatus: String,
+        mediumStatus: String,
+        sleepPct: Int?,
+        balancePct: Int?,
+        activityPct: Int?,
+        widgetTakeaway: String
+    ) {
+        self.updatedAt = updatedAt
+        self.fetchedAt = fetchedAt ?? updatedAt
+        self.isStale = isStale
+        self.source = source
+        self.dateLabel = dateLabel
+        self.shortDateLabel = shortDateLabel
+        self.healthState = healthState
+        self.accentTheme = accentTheme
+        self.appearanceMode = appearanceMode
+        self.battery = battery
+        self.statusText = statusText
+        self.shortStatus = shortStatus
+        self.mediumStatus = mediumStatus
+        self.sleepPct = sleepPct
+        self.balancePct = balancePct
+        self.activityPct = activityPct
+        self.widgetTakeaway = widgetTakeaway
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case updatedAt, fetchedAt, isStale, source
+        case dateLabel, shortDateLabel, healthState
+        case accentTheme, appearanceMode, battery
+        case statusText, shortStatus, mediumStatus
+        case sleepPct, balancePct, activityPct, widgetTakeaway
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        let fetchedAt = try container.decodeIfPresent(Date.self, forKey: .fetchedAt) ?? updatedAt
+        let isSameDay = Calendar.current.isDate(fetchedAt, inSameDayAs: Date())
+        let isStale = try container.decodeIfPresent(Bool.self, forKey: .isStale) ?? !isSameDay
+        let source = try container.decodeIfPresent(WidgetSnapshotSource.self, forKey: .source) ?? .localCacheStale
+
+        self.updatedAt = updatedAt
+        self.fetchedAt = fetchedAt
+        self.isStale = isStale
+        self.source = source
+        self.dateLabel = try container.decode(String.self, forKey: .dateLabel)
+        self.shortDateLabel = try container.decode(String.self, forKey: .shortDateLabel)
+        self.healthState = try container.decode(HealthConnectionState.self, forKey: .healthState)
+        self.accentTheme = try container.decode(AccentTheme.self, forKey: .accentTheme)
+        self.appearanceMode = try container.decode(AppearanceMode.self, forKey: .appearanceMode)
+        self.battery = try container.decodeIfPresent(Int.self, forKey: .battery)
+        self.statusText = try container.decode(String.self, forKey: .statusText)
+        self.shortStatus = try container.decode(String.self, forKey: .shortStatus)
+        self.mediumStatus = try container.decode(String.self, forKey: .mediumStatus)
+        self.sleepPct = try container.decodeIfPresent(Int.self, forKey: .sleepPct)
+        self.balancePct = try container.decodeIfPresent(Int.self, forKey: .balancePct)
+        self.activityPct = try container.decodeIfPresent(Int.self, forKey: .activityPct)
+        self.widgetTakeaway = try container.decode(String.self, forKey: .widgetTakeaway)
+    }
+
+    func withMetadata(isStale: Bool, source: WidgetSnapshotSource) -> WidgetSnapshot {
+        WidgetSnapshot(
+            updatedAt: updatedAt,
+            fetchedAt: fetchedAt,
+            isStale: isStale,
+            source: source,
+            dateLabel: dateLabel,
+            shortDateLabel: shortDateLabel,
+            healthState: healthState,
+            accentTheme: accentTheme,
+            appearanceMode: appearanceMode,
+            battery: battery,
+            statusText: statusText,
+            shortStatus: shortStatus,
+            mediumStatus: mediumStatus,
+            sleepPct: sleepPct,
+            balancePct: balancePct,
+            activityPct: activityPct,
+            widgetTakeaway: widgetTakeaway
+        )
+    }
+
     /// Used strictly for WidgetKit gallery previews (`context.isPreview == true`) and Xcode Previews.
     static var previewPlaceholder: WidgetSnapshot {
         WidgetSnapshot(
             updatedAt: Date(),
+            fetchedAt: Date(),
+            isStale: false,
+            source: .live,
             dateLabel: Self.formatFullDate(Date()),
             shortDateLabel: Self.formatShortDate(Date()),
             healthState: .connected,
@@ -354,6 +465,9 @@ struct WidgetSnapshot: Codable, Equatable {
     static var awaitingSync: WidgetSnapshot {
         WidgetSnapshot(
             updatedAt: Date(),
+            fetchedAt: Date(),
+            isStale: true,
+            source: .localCacheStale,
             dateLabel: Self.formatFullDate(Date()),
             shortDateLabel: Self.formatShortDate(Date()),
             healthState: .missing,
@@ -444,8 +558,20 @@ enum SharedSnapshotStore {
         return ids.filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
-    static func save(_ snapshot: WidgetSnapshot) {
-        guard let data = try? encoder.encode(snapshot) else { return }
+    /// Maximum age (seconds) before a cached snapshot is treated as stale for retry cadence.
+    static let maxFreshAge: TimeInterval = 30 * 60
+
+    @discardableResult
+    static func save(_ snapshot: WidgetSnapshot) -> Bool {
+        // Guard against bad/empty background reads overwriting valid cached values
+        if snapshot.battery == nil || snapshot.healthState == .missing {
+            let existing = loadExistingBestCandidate()
+            if let existing, existing.battery != nil, existing.healthState != .missing {
+                return false
+            }
+        }
+
+        guard let data = try? encoder.encode(snapshot) else { return false }
 
         // 1. Write atomically to every accessible App Group container JSON file + group UserDefaults
         for groupID in resolvedAppGroupIDs {
@@ -471,12 +597,52 @@ enum SharedSnapshotStore {
         // 3. Mirror to standard UserDefaults as local fallback
         UserDefaults.standard.set(data, forKey: snapshotKey)
         UserDefaults.standard.synchronize()
+        return true
     }
 
-    static func load() -> WidgetSnapshot {
-        var candidates: [WidgetSnapshot] = []
+    /// Loads the freshest available snapshot across storage layers:
+    /// 1. Fresh App Group container/UserDefaults (`source = .appGroup`, `isStale = false`)
+    /// 2. Best fallback from stale App Group, Keychain, or standard UserDefaults (`source = .localCacheStale`, `isStale = true`)
+    /// 3. Honest `.awaitingSync` placeholder if nothing valid exists (`source = .localCacheStale`, `isStale = true`)
+    static func load(referenceDate: Date = Date()) -> WidgetSnapshot {
+        let appGroupCandidates = loadAppGroupCandidates()
 
-        // 1. App Group container JSON file & App Group UserDefaults across all resolved group IDs
+        // Prefer a fresh App Group snapshot with real data before falling back to local caches
+        if let newestAppGroup = selectBest(from: appGroupCandidates) {
+            let isFreshDay = Calendar.current.isDate(newestAppGroup.fetchedAt, inSameDayAs: referenceDate)
+            let isWithinAge = referenceDate.timeIntervalSince(newestAppGroup.fetchedAt) <= maxFreshAge
+            let isFresh = !newestAppGroup.isStale
+                && newestAppGroup.battery != nil
+                && isFreshDay
+                && isWithinAge
+
+            if isFresh {
+                return newestAppGroup.withMetadata(isStale: false, source: .appGroup)
+            }
+        }
+
+        // Fallback layers: Keychain and standard UserDefaults (+ any stale App Group candidate)
+        var fallbackCandidates = appGroupCandidates
+        for data in loadAllFromKeychain() {
+            if let decoded = decodeSnapshot(from: data) {
+                fallbackCandidates.append(decoded)
+            }
+        }
+        if let data = UserDefaults.standard.data(forKey: snapshotKey),
+           let decoded = decodeSnapshot(from: data) {
+            fallbackCandidates.append(decoded)
+        }
+
+        if let bestFallback = selectBest(from: fallbackCandidates) {
+            return bestFallback.withMetadata(isStale: true, source: .localCacheStale)
+        }
+
+        // Never fall back to fake 78% / 82 / 76 / 64 numbers in a live widget
+        return .awaitingSync
+    }
+
+    private static func loadAppGroupCandidates() -> [WidgetSnapshot] {
+        var candidates: [WidgetSnapshot] = []
         for groupID in resolvedAppGroupIDs {
             if let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID) {
                 let fileURL = containerURL.appendingPathComponent(fileName)
@@ -494,33 +660,34 @@ enum SharedSnapshotStore {
                 }
             }
         }
+        return candidates
+    }
 
-        // 2. Shared Keychain fallback (searches all accessible keychain access groups)
+    private static func loadExistingBestCandidate() -> WidgetSnapshot? {
+        var candidates = loadAppGroupCandidates()
         for data in loadAllFromKeychain() {
             if let decoded = decodeSnapshot(from: data) {
                 candidates.append(decoded)
             }
         }
-
-        // 3. Local standard UserDefaults fallback
         if let data = UserDefaults.standard.data(forKey: snapshotKey),
            let decoded = decodeSnapshot(from: data) {
             candidates.append(decoded)
         }
+        return selectBest(from: candidates)
+    }
 
-        // Pick the newest valid snapshot across all storage layers; break close ties in favor of live data
-        if let newest = candidates.max(by: { lhs, rhs in
-            let delta = rhs.updatedAt.timeIntervalSince(lhs.updatedAt)
+    private static func selectBest(from candidates: [WidgetSnapshot]) -> WidgetSnapshot? {
+        candidates.max { lhs, rhs in
+            let delta = rhs.fetchedAt.timeIntervalSince(lhs.fetchedAt)
             if abs(delta) < 1.0 {
-                return lhs.battery == nil && rhs.battery != nil
+                if (lhs.battery == nil) != (rhs.battery == nil) {
+                    return lhs.battery == nil && rhs.battery != nil
+                }
+                return lhs.updatedAt < rhs.updatedAt
             }
-            return lhs.updatedAt < rhs.updatedAt
-        }) {
-            return newest
+            return lhs.fetchedAt < rhs.fetchedAt
         }
-
-        // Never fall back to fake 78% / 82 / 76 / 64 numbers in a live widget
-        return .awaitingSync
     }
 
     private static func saveToKeychain(data: Data) {

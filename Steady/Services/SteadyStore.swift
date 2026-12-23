@@ -59,7 +59,11 @@ final class SteadyStore: ObservableObject {
     @Published private(set) var trendSummary: TrendSummary
     @Published private(set) var isRefreshing: Bool = false
     @Published private(set) var lastSyncedAt: Date?
+    @Published private(set) var lastSyncWasStale: Bool = false
     @Published private(set) var healthStatusNote: String?
+    @Published private(set) var lastWidgetSource: WidgetSnapshotSource = .localCacheStale
+    @Published private(set) var lastWidgetFetchedAt: Date?
+    @Published private(set) var lastWidgetIsStale: Bool = true
 
     private let healthManager = HealthKitManager()
     private let defaults = UserDefaults.standard
@@ -67,6 +71,7 @@ final class SteadyStore: ObservableObject {
     private var rawHistory: [DailyRawMetrics] = []
     private var rawConnectionState: HealthConnectionState = .missing
     private var checkinsByDay: [String: FeelingCheckin] = [:]
+    private var dayChangeObserver: NSObjectProtocol?
 
     private enum Keys {
         static let appearance = "steady.pref.appearance"
@@ -118,6 +123,25 @@ final class SteadyStore: ObservableObject {
             sleepTargetMinutes: max(390, min(570, savedSleepTarget)),
             activityStyle: savedActivity
         )
+
+        refreshWidgetDiagnostics()
+
+        dayChangeObserver = NotificationCenter.default.addObserver(
+            forName: .NSCalendarDayChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                await self.refreshHealthData(requestAuthorizationIfNeeded: false)
+            }
+        }
+    }
+
+    deinit {
+        if let dayChangeObserver {
+            NotificationCenter.default.removeObserver(dayChangeObserver)
+        }
     }
 
     // MARK: - Lifecycle & HealthKit Sync
@@ -174,12 +198,22 @@ final class SteadyStore: ObservableObject {
     }
 
     private func applySyncResult(_ result: HealthSyncResult) {
+        // Guard against bad/empty background reads overwriting valid cached values
+        let isEmptyRead = !result.today.hasAnyData && result.history.isEmpty
+        if isEmptyRead && rawToday.hasAnyData && lastSyncedAt != nil {
+            self.lastSyncWasStale = true
+            self.healthStatusNote = result.statusMessage ?? "Apple Health returned no new data. Showing your last synced snapshot."
+            syncWidgetSnapshot(isStale: true, source: .localCacheStale)
+            return
+        }
+
         self.rawConnectionState = result.connectionState
         self.rawToday = result.today
         self.rawHistory = result.history
         self.healthStatusNote = result.statusMessage
         self.lastSyncedAt = Date()
-        recomputeAll()
+        self.lastSyncWasStale = isEmptyRead
+        recomputeAll(isStale: isEmptyRead, source: isEmptyRead ? .localCacheStale : .live)
     }
 
     // MARK: - User Interactions
@@ -242,7 +276,7 @@ final class SteadyStore: ObservableObject {
 
     // MARK: - Recompute & Widget Sync
 
-    private func recomputeAll() {
+    private func recomputeAll(isStale: Bool? = nil, source: WidgetSnapshotSource? = nil) {
         todaySnapshot = SteadyEngine.computeSnapshot(
             raw: rawToday,
             healthState: rawConnectionState,
@@ -252,7 +286,7 @@ final class SteadyStore: ObservableObject {
             accent: accentTheme
         )
         recomputeTrends()
-        syncWidgetSnapshot()
+        syncWidgetSnapshot(isStale: isStale, source: source)
     }
 
     private func recomputeTrends() {
@@ -264,13 +298,37 @@ final class SteadyStore: ObservableObject {
         )
     }
 
-    func syncWidgetSnapshot() {
+    func refreshWidgetDiagnostics(savedSnapshot: WidgetSnapshot? = nil) {
+        if let savedSnapshot {
+            lastWidgetSource = savedSnapshot.source
+            lastWidgetFetchedAt = savedSnapshot.fetchedAt
+            lastWidgetIsStale = savedSnapshot.isStale
+            return
+        }
+        let current = SharedSnapshotStore.load()
+        lastWidgetSource = current.source
+        lastWidgetFetchedAt = current.battery != nil ? current.fetchedAt : nil
+        lastWidgetIsStale = current.isStale
+    }
+
+    func syncWidgetSnapshot(isStale: Bool? = nil, source: WidgetSnapshotSource? = nil) {
         // Avoid overwriting a previously synced widget snapshot with the pre-sync placeholder state
-        guard lastSyncedAt != nil || todaySnapshot.healthState != .missing else { return }
+        guard lastSyncedAt != nil || todaySnapshot.healthState != .missing else {
+            refreshWidgetDiagnostics()
+            WidgetCenter.shared.reloadAllTimelines()
+            return
+        }
 
         let now = Date()
+        let effectiveStale = isStale ?? lastSyncWasStale
+        let effectiveSource = source ?? (effectiveStale ? .localCacheStale : .live)
+        let fetchedAt = lastSyncedAt ?? now
+
         let widgetSnapshot = WidgetSnapshot(
             updatedAt: now,
+            fetchedAt: fetchedAt,
+            isStale: effectiveStale,
+            source: effectiveSource,
             dateLabel: WidgetSnapshot.formatFullDate(now),
             shortDateLabel: WidgetSnapshot.formatShortDate(now),
             healthState: todaySnapshot.healthState,
@@ -285,7 +343,8 @@ final class SteadyStore: ObservableObject {
             activityPct: todaySnapshot.activityPct,
             widgetTakeaway: todaySnapshot.widgetTakeaway
         )
-        SharedSnapshotStore.save(widgetSnapshot)
+        let didSave = SharedSnapshotStore.save(widgetSnapshot)
+        refreshWidgetDiagnostics(savedSnapshot: didSave ? widgetSnapshot : nil)
         WidgetCenter.shared.reloadTimelines(ofKind: "SteadyBatteryWidget")
         WidgetCenter.shared.reloadAllTimelines()
     }
@@ -300,6 +359,19 @@ final class SteadyStore: ObservableObject {
         let formatter = DateFormatter()
         formatter.timeStyle = .short
         return "Last synced at \(formatter.string(from: lastSyncedAt))"
+    }
+
+    var formattedWidgetFetchedAt: String {
+        guard let lastWidgetFetchedAt else { return "Not yet synced" }
+        let formatter = DateFormatter()
+        if Calendar.current.isDateInToday(lastWidgetFetchedAt) {
+            formatter.dateStyle = .none
+            formatter.timeStyle = .short
+            return formatter.string(from: lastWidgetFetchedAt)
+        }
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        return formatter.string(from: lastWidgetFetchedAt)
     }
 
     var appVersionFooter: String {

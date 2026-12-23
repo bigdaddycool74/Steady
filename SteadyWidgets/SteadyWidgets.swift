@@ -9,22 +9,35 @@ struct SteadyWidgetEntry: TimelineEntry {
 }
 
 struct SteadyWidgetProvider: TimelineProvider {
+    private static let normalRefreshMinutes = 30
+    private static let staleRetryMinutes = 15
+
     func placeholder(in context: Context) -> SteadyWidgetEntry {
         SteadyWidgetEntry(date: Date(), snapshot: .previewPlaceholder)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (SteadyWidgetEntry) -> Void) {
-        let snapshot = context.isPreview ? .previewPlaceholder : SharedSnapshotStore.load()
-        completion(SteadyWidgetEntry(date: Date(), snapshot: snapshot))
+        let now = Date()
+        let snapshot: WidgetSnapshot
+        if context.isPreview {
+            snapshot = .previewPlaceholder
+        } else {
+            snapshot = SharedSnapshotStore.load(referenceDate: now)
+        }
+        completion(SteadyWidgetEntry(date: now, snapshot: snapshot))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SteadyWidgetEntry>) -> Void) {
         let now = Date()
-        let snapshot = SharedSnapshotStore.load()
+        let snapshot = SharedSnapshotStore.load(referenceDate: now)
         let entry = SteadyWidgetEntry(date: now, snapshot: snapshot)
 
-        // Refresh every 30 minutes in addition to explicit WidgetCenter.shared.reloadAllTimelines()
-        let nextUpdate = Calendar.current.date(byAdding: .minute, value: 30, to: now) ?? now.addingTimeInterval(1800)
+        // Adaptive retry cadence: 15 min on stale/missing/fallback entries vs 30 min on clean fresh reads
+        let refreshMinutes = (snapshot.isStale || snapshot.battery == nil || snapshot.source == .localCacheStale)
+            ? Self.staleRetryMinutes
+            : Self.normalRefreshMinutes
+        let nextUpdate = Calendar.current.date(byAdding: .minute, value: refreshMinutes, to: now)
+            ?? now.addingTimeInterval(TimeInterval(refreshMinutes * 60))
         let timeline = Timeline(entries: [entry], policy: .after(nextUpdate))
         completion(timeline)
     }
@@ -110,9 +123,9 @@ struct SteadyWidgetEntryView: View {
             }
 
             HStack(spacing: 4) {
-                if snap.healthState == .partial || snap.healthState == .missing {
+                if snap.healthState == .partial || snap.healthState == .missing || snap.isStale {
                     Circle()
-                        .fill(snap.healthState.dotColor)
+                        .fill(snap.isStale ? SteadyPalette.partialAmber : snap.healthState.dotColor)
                         .frame(width: 6, height: 6)
                 }
                 Text(snap.statusText)
@@ -212,9 +225,9 @@ struct SteadyWidgetEntryView: View {
                 }
 
                 HStack(spacing: 5) {
-                    if snap.healthState == .partial || snap.healthState == .missing {
+                    if snap.healthState == .partial || snap.healthState == .missing || snap.isStale {
                         Circle()
-                            .fill(snap.healthState.dotColor)
+                            .fill(snap.isStale ? SteadyPalette.partialAmber : snap.healthState.dotColor)
                             .frame(width: 6, height: 6)
                     }
                     Text(snap.statusText)
